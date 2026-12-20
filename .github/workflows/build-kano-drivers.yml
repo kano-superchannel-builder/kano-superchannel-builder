@@ -26,31 +26,29 @@ jobs:
           wget -q "$BASE_URL/$SDK_FILE" -O sdk.tar
           mkdir -p sdk && tar -xf sdk.tar -C sdk --strip-components=1
 
-      - name: Prepare mac80211 & ath10k-ct sources
+      - name: Prepare mac80211 & ath10k sources
         working-directory: sdk
         run: |
           ./scripts/feeds update base
-          ./scripts/feeds install kmod-cfg80211 kmod-mac80211 kmod-ath kmod-ath10k-ct
+          ./scripts/feeds install kmod-cfg80211 kmod-mac80211 kmod-ath kmod-ath10k
           cat <<'EOF' >> .config
           CONFIG_PACKAGE_kmod-cfg80211=m
           CONFIG_PACKAGE_kmod-mac80211=m
           CONFIG_PACKAGE_kmod-ath=m
-          CONFIG_PACKAGE_kmod-ath10k-ct=m
+          CONFIG_PACKAGE_kmod-ath10k=m
           CONFIG_PACKAGE_ATH_USER_REGD=y
           EOF
           make defconfig
           make package/feeds/base/mac80211/prepare V=s || make package/kernel/mac80211/prepare V=s
-          make package/feeds/base/ath10k-ct/prepare V=s || make package/kernel/ath10k-ct/prepare V=s
 
       - name: Apply KANO 4920-6100 MHz (237-CH) Superchannel patch
         run: |
           python3 scripts/patch_superchannel.py sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi
 
-      - name: Compile patched cfg80211, mac80211, ath & ath10k-ct (Full Buffers)
+      - name: Compile patched cfg80211, mac80211, ath & ath10k (Full Buffers)
         working-directory: sdk
         run: |
           (make package/feeds/base/mac80211/compile -j$(nproc) V=s || make package/kernel/mac80211/compile -j$(nproc) V=s)
-          (make package/feeds/base/ath10k-ct/compile -j$(nproc) V=s || make package/kernel/ath10k-ct/compile -j$(nproc) V=s)
 
       - name: Package drop-in tarball for GAPD-7200
         run: |

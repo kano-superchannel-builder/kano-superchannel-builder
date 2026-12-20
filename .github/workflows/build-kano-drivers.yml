@@ -13,8 +13,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install OpenWrt SDK build dependencies
+      - name: Free disk space & install OpenWrt SDK dependencies
         run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android || true
           sudo apt-get update
           sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib gettext git libncurses5-dev libssl-dev python3-setuptools rsync swig unzip zlib1g-dev file wget curl xz-utils zstd
 
@@ -25,13 +26,18 @@ jobs:
           echo "Found SDK: $SDK_FILE"
           wget -q "$BASE_URL/$SDK_FILE" -O sdk.tar
           mkdir -p sdk && tar -xf sdk.tar -C sdk --strip-components=1
+          rm -f sdk.tar
 
-      - name: Prepare mac80211 & ath10k sources
+      - name: Prepare ONLY cfg80211, mac80211, ath & ath10k (Fast Build)
         working-directory: sdk
         run: |
           ./scripts/feeds update base
           ./scripts/feeds install kmod-cfg80211 kmod-mac80211 kmod-ath kmod-ath10k
-          cat <<'EOF' >> .config
+          cat <<'EOF' > .config
+          CONFIG_ALL=n
+          CONFIG_ALL_KMODS=n
+          CONFIG_ALL_NONSHARED=n
+          CONFIG_DEVEL=y
           CONFIG_PACKAGE_kmod-cfg80211=m
           CONFIG_PACKAGE_kmod-mac80211=m
           CONFIG_PACKAGE_kmod-ath=m
@@ -39,13 +45,18 @@ jobs:
           CONFIG_PACKAGE_ATH_USER_REGD=y
           EOF
           make defconfig
+          sed -i 's/^CONFIG_ALL_KMODS=y/# CONFIG_ALL_KMODS is not set/' .config
+          sed -i 's/^CONFIG_ALL=y/# CONFIG_ALL is not set/' .config
+          sed -i 's/^CONFIG_ALL_NONSHARED=y/# CONFIG_ALL_NONSHARED is not set/' .config
+          make oldconfig </dev/null || true
+          grep -E "CONFIG_ALL|kmod-cfg80211|kmod-mac80211|kmod-ath10k" .config
           make package/feeds/base/mac80211/prepare V=s || make package/kernel/mac80211/prepare V=s
 
       - name: Apply KANO 4920-6100 MHz (237-CH) Superchannel patch
         run: |
           python3 scripts/patch_superchannel.py sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi
 
-      - name: Compile patched cfg80211, mac80211, ath & ath10k (Full Buffers)
+      - name: Compile patched cfg80211, mac80211, ath & ath10k
         working-directory: sdk
         run: |
           (make package/feeds/base/mac80211/compile -j$(nproc) V=s || make package/kernel/mac80211/compile -j$(nproc) V=s)
@@ -64,7 +75,7 @@ jobs:
             fi
           done
           cp regulatory-kano-4920-6100.db out_7200/lib/firmware/regulatory.db
-          tar -czf kano-4920-6100-gapd7200-23.05.3.tar.gz -C out_7200 .
+          tar --format=ustar -czf kano-4920-6100-gapd7200-23.05.3.tar.gz -C out_7200 .
           ls -lh kano-4920-6100-gapd7200-23.05.3.tar.gz
 
       - name: Upload GAPD-7200 4920-6100 MHz Driver Pack
@@ -80,10 +91,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install OpenWrt SDK build dependencies
+      - name: Free disk space & install OpenWrt SDK dependencies
         run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android || true
           sudo apt-get update
-          sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib gettext git libncurses-dev libssl-dev python3-setuptools rsync swig unzip zlib1g-dev file wget curl xz-utils zstd
+          sudo apt-get install -y build-essential clang flex bison g++ gawk gcc-multilib gettext git libncurses5-dev libssl-dev python3-setuptools rsync swig unzip zlib1g-dev file wget curl xz-utils zstd
 
       - name: Download & extract OpenWrt 24.10.8 ipq40xx/generic SDK
         run: |
@@ -92,13 +104,18 @@ jobs:
           echo "Found SDK: $SDK_FILE"
           wget -q "$BASE_URL/$SDK_FILE" -O sdk.tar
           mkdir -p sdk && tar -xf sdk.tar -C sdk --strip-components=1
+          rm -f sdk.tar
 
-      - name: Prepare mac80211 & ath10k sources
+      - name: Prepare ONLY cfg80211, mac80211, ath & ath10k (Fast Build)
         working-directory: sdk
         run: |
           ./scripts/feeds update base
           ./scripts/feeds install kmod-cfg80211 kmod-mac80211 kmod-ath kmod-ath10k
-          cat <<'EOF' >> .config
+          cat <<'EOF' > .config
+          CONFIG_ALL=n
+          CONFIG_ALL_KMODS=n
+          CONFIG_ALL_NONSHARED=n
+          CONFIG_DEVEL=y
           CONFIG_PACKAGE_kmod-cfg80211=m
           CONFIG_PACKAGE_kmod-mac80211=m
           CONFIG_PACKAGE_kmod-ath=m
@@ -106,6 +123,10 @@ jobs:
           CONFIG_PACKAGE_ATH_USER_REGD=y
           EOF
           make defconfig
+          sed -i 's/^CONFIG_ALL_KMODS=y/# CONFIG_ALL_KMODS is not set/' .config
+          sed -i 's/^CONFIG_ALL=y/# CONFIG_ALL is not set/' .config
+          sed -i 's/^CONFIG_ALL_NONSHARED=y/# CONFIG_ALL_NONSHARED is not set/' .config
+          make oldconfig </dev/null || true
           make package/feeds/base/mac80211/prepare V=s || make package/kernel/mac80211/prepare V=s
 
       - name: Apply KANO 4920-6100 MHz (237-CH) Superchannel patch
@@ -119,7 +140,6 @@ jobs:
 
       - name: Package drop-in tarball for KT TI04-708H
         run: |
-          KVER=$(ls -1 sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi/ | grep -oE 'linux-ipq40xx_generic' | head -n1)
           mkdir -p out_708/lib/modules/6.6.144 out_708/lib/firmware
           for ko in cfg80211.ko mac80211.ko ath.ko ath10k_core.ko ath10k_pci.ko; do
             FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -name "$ko" | grep -v ipkg- | head -n1)
@@ -132,7 +152,7 @@ jobs:
             fi
           done
           cp regulatory-kano-4920-6100.db out_708/lib/firmware/regulatory.db
-          tar -czf kano-4920-6100-ti04708h-24.10.8.tar.gz -C out_708 .
+          tar --format=ustar -czf kano-4920-6100-ti04708h-24.10.8.tar.gz -C out_708 .
           ls -lh kano-4920-6100-ti04708h-24.10.8.tar.gz
 
       - name: Upload TI04-708H 4920-6100 MHz Driver Pack

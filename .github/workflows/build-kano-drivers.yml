@@ -31,41 +31,62 @@ jobs:
           mkdir -p sdk && tar -xf sdk.tar -C sdk --strip-components=1
           rm -f sdk.tar
 
-      - name: Configure ONLY cfg80211 + mac80211 + ath + ath10k (2-min build)
+      - name: Pin base feed to exact v23.05.3 & select ONLY cfg80211 + mac80211 + ath + ath10k-ct
         working-directory: sdk
         run: |
+          cat feeds.conf.default
+          sed -i 's|^src-git base .*|src-git base https://github.com/openwrt/openwrt.git;v23.05.3|' feeds.conf.default
           ./scripts/feeds update base
-          ./scripts/feeds install kmod-cfg80211 kmod-mac80211 kmod-ath kmod-ath10k
+          git -C feeds/base log -1 --oneline
+          ./scripts/feeds install kmod-cfg80211 kmod-mac80211 kmod-ath kmod-ath10k-ct-smallbuffers
           make defconfig
           sed -i 's/^CONFIG_ALL=y/# CONFIG_ALL is not set/' .config
           sed -i 's/^CONFIG_ALL_KMODS=y/# CONFIG_ALL_KMODS is not set/' .config
           sed -i 's/^CONFIG_ALL_NONSHARED=y/# CONFIG_ALL_NONSHARED is not set/' .config
-          sed -i 's/^CONFIG_PACKAGE_kmod-.*=m/# &/' .config
+          sed -i 's/^\(CONFIG_PACKAGE_kmod-.*\)=[ym]/# \1 is not set/' .config
           cat <<'EOF' >> .config
           CONFIG_PACKAGE_kmod-cfg80211=m
           CONFIG_PACKAGE_kmod-mac80211=m
           CONFIG_PACKAGE_kmod-ath=m
-          CONFIG_PACKAGE_kmod-ath10k=m
+          CONFIG_PACKAGE_kmod-ath10k-ct-smallbuffers=m
           CONFIG_PACKAGE_ATH_USER_REGD=y
           EOF
           make defconfig
-          make package/feeds/base/mac80211/prepare V=s || make package/kernel/mac80211/prepare V=s
+          echo "=== Enabled kmods ==="
+          grep '^CONFIG_PACKAGE_kmod-.*=[ym]' .config || true
 
-      - name: Apply KANO 4920-6100 MHz (237-CH) Superchannel patch
-        run: |
-          python3 scripts/patch_superchannel.py sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi
-
-      - name: Compile patched cfg80211, mac80211, ath & ath10k
+      - name: Prepare, patch & compile cfg80211 + mac80211 + ath (237 CH)
         working-directory: sdk
         run: |
           set -o pipefail
-          (make package/feeds/base/mac80211/compile -j$(nproc) V=s || make package/kernel/mac80211/compile -j$(nproc) V=s) 2>&1 | tee ../build_7200.log
+          make package/feeds/base/mac80211/prepare V=s
+          python3 ../scripts/patch_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi --target cfg80211
+          make package/feeds/base/mac80211/compile -j$(nproc) V=s 2>&1 | tee ../build_7200.log
+          make package/feeds/base/mac80211/install V=s 2>&1 | tee -a ../build_7200.log || true
+
+      - name: Prepare, patch & compile ath10k-ct-smallbuffers (237 CH)
+        working-directory: sdk
+        run: |
+          set -o pipefail
+          make package/feeds/base/ath10k-ct/prepare V=s
+          python3 ../scripts/patch_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi --target ath10k
+          make package/feeds/base/ath10k-ct/compile -j$(nproc) V=s 2>&1 | tee -a ../build_7200.log
 
       - name: Package drop-in tarball for GAPD-7200
         run: |
           mkdir -p out_7200/lib/modules/5.15.150 out_7200/lib/firmware
-          for ko in cfg80211.ko mac80211.ko ath.ko ath10k_core.ko ath10k_pci.ko; do
-            FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -name "$ko" | grep -v ipkg- | head -n1)
+          for ko in compat.ko cfg80211.ko mac80211.ko ath.ko; do
+            FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -path "*backports*" -name "$ko" | grep -v ipkg- | head -n1)
+            if [ -n "$FOUND" ]; then
+              echo "Including $ko <- $FOUND"
+              cp "$FOUND" out_7200/lib/modules/5.15.150/
+              modinfo "$FOUND" | grep -E "vermagic|depends" || true
+            else
+              echo "ERROR: Missing $ko" && exit 1
+            fi
+          done
+          for ko in ath10k_core.ko ath10k_pci.ko; do
+            FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -path "*ath10k-ct*" -name "$ko" | grep -v ipkg- | head -n1)
             if [ -n "$FOUND" ]; then
               echo "Including $ko <- $FOUND"
               cp "$FOUND" out_7200/lib/modules/5.15.150/
@@ -90,7 +111,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          tail -n 120 build_7200.log > fail_7200.txt || true
+          {
+            echo "=== ERRORS ==="
+            grep -n -C 4 -iE "error:|fatal error|undefined|No such file|missing" build_7200.log | tail -n 100
+            echo "=== TAIL ==="
+            tail -n 60 build_7200.log
+          } > fail_7200.txt 2>&1 || true
           gh release view v1.2-superchannel >/dev/null 2>&1 || gh release create v1.2-superchannel --title "KANO OS 4920-6100 MHz Drivers (237 CH)" --notes "Build log attached."
           gh release upload v1.2-superchannel fail_7200.txt --clobber || true
 
@@ -116,41 +142,62 @@ jobs:
           mkdir -p sdk && tar -xf sdk.tar -C sdk --strip-components=1
           rm -f sdk.tar
 
-      - name: Configure ONLY cfg80211 + mac80211 + ath + ath10k (2-min build)
+      - name: Pin base feed to exact v24.10.8 & select ONLY cfg80211 + mac80211 + ath + ath10k-ct
         working-directory: sdk
         run: |
+          cat feeds.conf.default
+          sed -i 's|^src-git base .*|src-git base https://github.com/openwrt/openwrt.git;v24.10.8|' feeds.conf.default
           ./scripts/feeds update base
-          ./scripts/feeds install kmod-cfg80211 kmod-mac80211 kmod-ath kmod-ath10k
+          git -C feeds/base log -1 --oneline
+          ./scripts/feeds install kmod-cfg80211 kmod-mac80211 kmod-ath kmod-ath10k-ct-smallbuffers
           make defconfig
           sed -i 's/^CONFIG_ALL=y/# CONFIG_ALL is not set/' .config
           sed -i 's/^CONFIG_ALL_KMODS=y/# CONFIG_ALL_KMODS is not set/' .config
           sed -i 's/^CONFIG_ALL_NONSHARED=y/# CONFIG_ALL_NONSHARED is not set/' .config
-          sed -i 's/^CONFIG_PACKAGE_kmod-.*=m/# &/' .config
+          sed -i 's/^\(CONFIG_PACKAGE_kmod-.*\)=[ym]/# \1 is not set/' .config
           cat <<'EOF' >> .config
           CONFIG_PACKAGE_kmod-cfg80211=m
           CONFIG_PACKAGE_kmod-mac80211=m
           CONFIG_PACKAGE_kmod-ath=m
-          CONFIG_PACKAGE_kmod-ath10k=m
+          CONFIG_PACKAGE_kmod-ath10k-ct-smallbuffers=m
           CONFIG_PACKAGE_ATH_USER_REGD=y
           EOF
           make defconfig
-          make package/feeds/base/mac80211/prepare V=s || make package/kernel/mac80211/prepare V=s
+          echo "=== Enabled kmods ==="
+          grep '^CONFIG_PACKAGE_kmod-.*=[ym]' .config || true
 
-      - name: Apply KANO 4920-6100 MHz (237-CH) Superchannel patch
-        run: |
-          python3 scripts/patch_superchannel.py sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi
-
-      - name: Compile patched cfg80211, mac80211, ath & ath10k
+      - name: Prepare, patch & compile cfg80211 + mac80211 + ath (237 CH)
         working-directory: sdk
         run: |
           set -o pipefail
-          (make package/feeds/base/mac80211/compile -j$(nproc) V=s || make package/kernel/mac80211/compile -j$(nproc) V=s) 2>&1 | tee ../build_708.log
+          make package/feeds/base/mac80211/prepare V=s
+          python3 ../scripts/patch_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi --target cfg80211
+          make package/feeds/base/mac80211/compile -j$(nproc) V=s 2>&1 | tee ../build_708.log
+          make package/feeds/base/mac80211/install V=s 2>&1 | tee -a ../build_708.log || true
+
+      - name: Prepare, patch & compile ath10k-ct-smallbuffers (237 CH)
+        working-directory: sdk
+        run: |
+          set -o pipefail
+          make package/feeds/base/ath10k-ct/prepare V=s
+          python3 ../scripts/patch_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi --target ath10k
+          make package/feeds/base/ath10k-ct/compile -j$(nproc) V=s 2>&1 | tee -a ../build_708.log
 
       - name: Package drop-in tarball for KT TI04-708H
         run: |
           mkdir -p out_708/lib/modules/6.6.144 out_708/lib/firmware
-          for ko in cfg80211.ko mac80211.ko ath.ko ath10k_core.ko ath10k_pci.ko; do
-            FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -name "$ko" | grep -v ipkg- | head -n1)
+          for ko in compat.ko cfg80211.ko mac80211.ko ath.ko; do
+            FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -path "*backports*" -name "$ko" | grep -v ipkg- | head -n1)
+            if [ -n "$FOUND" ]; then
+              echo "Including $ko <- $FOUND"
+              cp "$FOUND" out_708/lib/modules/6.6.144/
+              modinfo "$FOUND" | grep -E "vermagic|depends" || true
+            elif [ "$ko" != "compat.ko" ]; then
+              echo "ERROR: Missing $ko" && exit 1
+            fi
+          done
+          for ko in ath10k_core.ko ath10k_pci.ko; do
+            FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -path "*ath10k-ct*" -name "$ko" | grep -v ipkg- | head -n1)
             if [ -n "$FOUND" ]; then
               echo "Including $ko <- $FOUND"
               cp "$FOUND" out_708/lib/modules/6.6.144/
@@ -169,3 +216,17 @@ jobs:
         run: |
           gh release view v1.2-superchannel >/dev/null 2>&1 || gh release create v1.2-superchannel --title "KANO OS 4920-6100 MHz Drivers (237 CH)" --notes "Auto-built 4920-6100 MHz (237 channels) drivers for GAPD-7200 & TI04-708H."
           gh release upload v1.2-superchannel kano-4920-6100-ti04708h-24.10.8.tar.gz --clobber
+
+      - name: Upload failure log if compile failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "=== ERRORS ==="
+            grep -n -C 4 -iE "error:|fatal error|undefined|No such file|missing" build_708.log | tail -n 100
+            echo "=== TAIL ==="
+            tail -n 60 build_708.log
+          } > fail_708.txt 2>&1 || true
+          gh release view v1.2-superchannel >/dev/null 2>&1 || gh release create v1.2-superchannel --title "KANO OS 4920-6100 MHz Drivers (237 CH)" --notes "Build log attached."
+          gh release upload v1.2-superchannel fail_708.txt --clobber || true

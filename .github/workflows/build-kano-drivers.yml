@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-gapd7200-23053:
     name: DAVOLINK GAPD-7200 (OpenWrt 23.05.3 / Kernel 5.15.150)
@@ -28,16 +31,17 @@ jobs:
           mkdir -p sdk && tar -xf sdk.tar -C sdk --strip-components=1
           rm -f sdk.tar
 
-      - name: Prepare ONLY cfg80211, mac80211, ath & ath10k (Fast Build)
+      - name: Configure ONLY cfg80211 + mac80211 + ath + ath10k (2-min build)
         working-directory: sdk
         run: |
           ./scripts/feeds update base
           ./scripts/feeds install kmod-cfg80211 kmod-mac80211 kmod-ath kmod-ath10k
-          cat <<'EOF' > .config
-          CONFIG_ALL=n
-          CONFIG_ALL_KMODS=n
-          CONFIG_ALL_NONSHARED=n
-          CONFIG_DEVEL=y
+          make defconfig
+          sed -i 's/^CONFIG_ALL=y/# CONFIG_ALL is not set/' .config
+          sed -i 's/^CONFIG_ALL_KMODS=y/# CONFIG_ALL_KMODS is not set/' .config
+          sed -i 's/^CONFIG_ALL_NONSHARED=y/# CONFIG_ALL_NONSHARED is not set/' .config
+          sed -i 's/^CONFIG_PACKAGE_kmod-.*=m/# &/' .config
+          cat <<'EOF' >> .config
           CONFIG_PACKAGE_kmod-cfg80211=m
           CONFIG_PACKAGE_kmod-mac80211=m
           CONFIG_PACKAGE_kmod-ath=m
@@ -45,11 +49,6 @@ jobs:
           CONFIG_PACKAGE_ATH_USER_REGD=y
           EOF
           make defconfig
-          sed -i 's/^CONFIG_ALL_KMODS=y/# CONFIG_ALL_KMODS is not set/' .config
-          sed -i 's/^CONFIG_ALL=y/# CONFIG_ALL is not set/' .config
-          sed -i 's/^CONFIG_ALL_NONSHARED=y/# CONFIG_ALL_NONSHARED is not set/' .config
-          make oldconfig </dev/null || true
-          grep -E "CONFIG_ALL|kmod-cfg80211|kmod-mac80211|kmod-ath10k" .config
           make package/feeds/base/mac80211/prepare V=s || make package/kernel/mac80211/prepare V=s
 
       - name: Apply KANO 4920-6100 MHz (237-CH) Superchannel patch
@@ -59,7 +58,8 @@ jobs:
       - name: Compile patched cfg80211, mac80211, ath & ath10k
         working-directory: sdk
         run: |
-          (make package/feeds/base/mac80211/compile -j$(nproc) V=s || make package/kernel/mac80211/compile -j$(nproc) V=s)
+          set -o pipefail
+          (make package/feeds/base/mac80211/compile -j$(nproc) V=s || make package/kernel/mac80211/compile -j$(nproc) V=s) 2>&1 | tee ../build_7200.log
 
       - name: Package drop-in tarball for GAPD-7200
         run: |
@@ -78,11 +78,21 @@ jobs:
           tar --format=ustar -czf kano-4920-6100-gapd7200-23.05.3.tar.gz -C out_7200 .
           ls -lh kano-4920-6100-gapd7200-23.05.3.tar.gz
 
-      - name: Upload GAPD-7200 4920-6100 MHz Driver Pack
-        uses: actions/upload-artifact@v4
-        with:
-          name: kano-4920-6100-gapd7200-23.05.3
-          path: kano-4920-6100-gapd7200-23.05.3.tar.gz
+      - name: Publish GAPD-7200 Driver Pack to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view v1.2-superchannel >/dev/null 2>&1 || gh release create v1.2-superchannel --title "KANO OS 4920-6100 MHz Drivers (237 CH)" --notes "Auto-built 4920-6100 MHz (237 channels) drivers for GAPD-7200 & TI04-708H."
+          gh release upload v1.2-superchannel kano-4920-6100-gapd7200-23.05.3.tar.gz --clobber
+
+      - name: Upload failure log if compile failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tail -n 120 build_7200.log > fail_7200.txt || true
+          gh release view v1.2-superchannel >/dev/null 2>&1 || gh release create v1.2-superchannel --title "KANO OS 4920-6100 MHz Drivers (237 CH)" --notes "Build log attached."
+          gh release upload v1.2-superchannel fail_7200.txt --clobber || true
 
   build-ti04708h-24108:
     name: KT TI04-708H (OpenWrt 24.10.8 / Kernel 6.6.144)
@@ -106,16 +116,17 @@ jobs:
           mkdir -p sdk && tar -xf sdk.tar -C sdk --strip-components=1
           rm -f sdk.tar
 
-      - name: Prepare ONLY cfg80211, mac80211, ath & ath10k (Fast Build)
+      - name: Configure ONLY cfg80211 + mac80211 + ath + ath10k (2-min build)
         working-directory: sdk
         run: |
           ./scripts/feeds update base
           ./scripts/feeds install kmod-cfg80211 kmod-mac80211 kmod-ath kmod-ath10k
-          cat <<'EOF' > .config
-          CONFIG_ALL=n
-          CONFIG_ALL_KMODS=n
-          CONFIG_ALL_NONSHARED=n
-          CONFIG_DEVEL=y
+          make defconfig
+          sed -i 's/^CONFIG_ALL=y/# CONFIG_ALL is not set/' .config
+          sed -i 's/^CONFIG_ALL_KMODS=y/# CONFIG_ALL_KMODS is not set/' .config
+          sed -i 's/^CONFIG_ALL_NONSHARED=y/# CONFIG_ALL_NONSHARED is not set/' .config
+          sed -i 's/^CONFIG_PACKAGE_kmod-.*=m/# &/' .config
+          cat <<'EOF' >> .config
           CONFIG_PACKAGE_kmod-cfg80211=m
           CONFIG_PACKAGE_kmod-mac80211=m
           CONFIG_PACKAGE_kmod-ath=m
@@ -123,10 +134,6 @@ jobs:
           CONFIG_PACKAGE_ATH_USER_REGD=y
           EOF
           make defconfig
-          sed -i 's/^CONFIG_ALL_KMODS=y/# CONFIG_ALL_KMODS is not set/' .config
-          sed -i 's/^CONFIG_ALL=y/# CONFIG_ALL is not set/' .config
-          sed -i 's/^CONFIG_ALL_NONSHARED=y/# CONFIG_ALL_NONSHARED is not set/' .config
-          make oldconfig </dev/null || true
           make package/feeds/base/mac80211/prepare V=s || make package/kernel/mac80211/prepare V=s
 
       - name: Apply KANO 4920-6100 MHz (237-CH) Superchannel patch
@@ -136,7 +143,8 @@ jobs:
       - name: Compile patched cfg80211, mac80211, ath & ath10k
         working-directory: sdk
         run: |
-          (make package/feeds/base/mac80211/compile -j$(nproc) V=s || make package/kernel/mac80211/compile -j$(nproc) V=s)
+          set -o pipefail
+          (make package/feeds/base/mac80211/compile -j$(nproc) V=s || make package/kernel/mac80211/compile -j$(nproc) V=s) 2>&1 | tee ../build_708.log
 
       - name: Package drop-in tarball for KT TI04-708H
         run: |
@@ -155,8 +163,9 @@ jobs:
           tar --format=ustar -czf kano-4920-6100-ti04708h-24.10.8.tar.gz -C out_708 .
           ls -lh kano-4920-6100-ti04708h-24.10.8.tar.gz
 
-      - name: Upload TI04-708H 4920-6100 MHz Driver Pack
-        uses: actions/upload-artifact@v4
-        with:
-          name: kano-4920-6100-ti04708h-24.10.8
-          path: kano-4920-6100-ti04708h-24.10.8.tar.gz
+      - name: Publish TI04-708H Driver Pack to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view v1.2-superchannel >/dev/null 2>&1 || gh release create v1.2-superchannel --title "KANO OS 4920-6100 MHz Drivers (237 CH)" --notes "Auto-built 4920-6100 MHz (237 channels) drivers for GAPD-7200 & TI04-708H."
+          gh release upload v1.2-superchannel kano-4920-6100-ti04708h-24.10.8.tar.gz --clobber

@@ -31,23 +31,16 @@ jobs:
           mkdir -p sdk && tar -xf sdk.tar -C sdk --strip-components=1
           rm -f sdk.tar
 
-      - name: Pin base feed to exact v23.05.3 & select ONLY cfg80211 + mac80211 + ath + ath10k-ct
+      - name: Pin base feed to exact v23.05.3 & configure SDK
         working-directory: sdk
         run: |
-          cat feeds.conf.default
           sed -i -E 's|^src-git(-full)? base .*|src-git base https://github.com/openwrt/openwrt.git;v23.05.3|' feeds.conf.default
-          echo "=== Updated feeds.conf.default ==="
-          cat feeds.conf.default
           ./scripts/feeds update base
           git -C feeds/base log -1 --oneline
           grep -E "^PKG_VERSION" feeds/base/package/kernel/mac80211/Makefile
           grep -q "6.1.24" feeds/base/package/kernel/mac80211/Makefile || { echo "ERROR: Expected backports 6.1.24 for v23.05.3!"; exit 1; }
           ./scripts/feeds install kmod-cfg80211 kmod-mac80211 kmod-ath kmod-ath10k-ct-smallbuffers
           make defconfig
-          sed -i 's/^CONFIG_ALL=y/# CONFIG_ALL is not set/' .config
-          sed -i 's/^CONFIG_ALL_KMODS=y/# CONFIG_ALL_KMODS is not set/' .config
-          sed -i 's/^CONFIG_ALL_NONSHARED=y/# CONFIG_ALL_NONSHARED is not set/' .config
-          sed -i 's/^\(CONFIG_PACKAGE_kmod-.*\)=[ym]/# \1 is not set/' .config
           cat <<'EOF' >> .config
           CONFIG_PACKAGE_kmod-cfg80211=m
           CONFIG_PACKAGE_kmod-mac80211=m
@@ -56,17 +49,15 @@ jobs:
           CONFIG_PACKAGE_ATH_USER_REGD=y
           EOF
           make defconfig
-          echo "=== Enabled kmods ==="
-          grep '^CONFIG_PACKAGE_kmod-.*=[ym]' .config || true
 
       - name: Prepare, patch & compile cfg80211 + mac80211 + ath (237 CH)
         working-directory: sdk
         run: |
           set -o pipefail
           make package/feeds/base/mac80211/prepare V=s
-          python3 ../scripts/patch_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi --target cfg80211
+          python3 ../scripts/patch_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi --target all
           make package/feeds/base/mac80211/compile -j$(nproc) V=s 2>&1 | tee ../build_7200.log
-          make package/feeds/base/mac80211/install V=s 2>&1 | tee -a ../build_7200.log || true
+          make package/feeds/base/mac80211/install V=s 2>&1 | tee -a ../build_7200.log
 
       - name: Prepare, patch & compile ath10k-ct-smallbuffers (237 CH)
         working-directory: sdk
@@ -90,7 +81,8 @@ jobs:
             fi
           done
           for ko in ath10k_core.ko ath10k_pci.ko; do
-            FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -path "*ath10k-ct*" -name "$ko" | grep -v ipkg- | head -n1)
+            FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -path "*ath10k-ct-smallbuffers*" -name "$ko" | grep -v ipkg- | head -n1)
+            [ -z "$FOUND" ] && FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -path "*ath10k-ct*" -name "$ko" | grep -v ipkg- | head -n1)
             if [ -n "$FOUND" ]; then
               echo "Including $ko <- $FOUND"
               cp "$FOUND" out_7200/lib/modules/5.15.150/
@@ -146,22 +138,15 @@ jobs:
           mkdir -p sdk && tar -xf sdk.tar -C sdk --strip-components=1
           rm -f sdk.tar
 
-      - name: Pin base feed to exact v24.10.8 & select ONLY cfg80211 + mac80211 + ath + ath10k-ct
+      - name: Pin base feed to exact v24.10.8 & configure SDK
         working-directory: sdk
         run: |
-          cat feeds.conf.default
           sed -i -E 's|^src-git(-full)? base .*|src-git base https://github.com/openwrt/openwrt.git;v24.10.8|' feeds.conf.default
-          echo "=== Updated feeds.conf.default ==="
-          cat feeds.conf.default
           ./scripts/feeds update base
           git -C feeds/base log -1 --oneline
           grep -E "^PKG_VERSION" feeds/base/package/kernel/mac80211/Makefile
           ./scripts/feeds install kmod-cfg80211 kmod-mac80211 kmod-ath kmod-ath10k-ct-smallbuffers
           make defconfig
-          sed -i 's/^CONFIG_ALL=y/# CONFIG_ALL is not set/' .config
-          sed -i 's/^CONFIG_ALL_KMODS=y/# CONFIG_ALL_KMODS is not set/' .config
-          sed -i 's/^CONFIG_ALL_NONSHARED=y/# CONFIG_ALL_NONSHARED is not set/' .config
-          sed -i 's/^\(CONFIG_PACKAGE_kmod-.*\)=[ym]/# \1 is not set/' .config
           cat <<'EOF' >> .config
           CONFIG_PACKAGE_kmod-cfg80211=m
           CONFIG_PACKAGE_kmod-mac80211=m
@@ -170,17 +155,15 @@ jobs:
           CONFIG_PACKAGE_ATH_USER_REGD=y
           EOF
           make defconfig
-          echo "=== Enabled kmods ==="
-          grep '^CONFIG_PACKAGE_kmod-.*=[ym]' .config || true
 
       - name: Prepare, patch & compile cfg80211 + mac80211 + ath (237 CH)
         working-directory: sdk
         run: |
           set -o pipefail
           make package/feeds/base/mac80211/prepare V=s
-          python3 ../scripts/patch_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi --target cfg80211
+          python3 ../scripts/patch_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi --target all
           make package/feeds/base/mac80211/compile -j$(nproc) V=s 2>&1 | tee ../build_708.log
-          make package/feeds/base/mac80211/install V=s 2>&1 | tee -a ../build_708.log || true
+          make package/feeds/base/mac80211/install V=s 2>&1 | tee -a ../build_708.log
 
       - name: Prepare, patch & compile ath10k-ct-smallbuffers (237 CH)
         working-directory: sdk
@@ -204,7 +187,8 @@ jobs:
             fi
           done
           for ko in ath10k_core.ko ath10k_pci.ko; do
-            FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -path "*ath10k-ct*" -name "$ko" | grep -v ipkg- | head -n1)
+            FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -path "*ath10k-ct-smallbuffers*" -name "$ko" | grep -v ipkg- | head -n1)
+            [ -z "$FOUND" ] && FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -path "*ath10k-ct*" -name "$ko" | grep -v ipkg- | head -n1)
             if [ -n "$FOUND" ]; then
               echo "Including $ko <- $FOUND"
               cp "$FOUND" out_708/lib/modules/6.6.144/

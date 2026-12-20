@@ -57,7 +57,6 @@ jobs:
           make package/feeds/base/mac80211/prepare V=s
           python3 ../scripts/patch_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi --target all
           make package/feeds/base/mac80211/compile -j$(nproc) V=s 2>&1 | tee ../build_7200.log
-          make package/feeds/base/mac80211/install V=s 2>&1 | tee -a ../build_7200.log
 
       - name: Prepare, patch & compile ath10k-ct-smallbuffers (237 CH)
         working-directory: sdk
@@ -163,7 +162,6 @@ jobs:
           make package/feeds/base/mac80211/prepare V=s
           python3 ../scripts/patch_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi --target all
           make package/feeds/base/mac80211/compile -j$(nproc) V=s 2>&1 | tee ../build_708.log
-          make package/feeds/base/mac80211/install V=s 2>&1 | tee -a ../build_708.log
 
       - name: Prepare, patch & compile ath10k-ct-smallbuffers (237 CH)
         working-directory: sdk

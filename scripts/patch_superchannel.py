@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 KANO OS — Full 4920–6100 MHz (237 Channels, 5 MHz Steps) Superchannel Patcher
-Patches OpenWrt SDK mac80211 (cfg80211) + ath10k / ath10k-ct sources cleanly before compile.
+Patches OpenWrt SDK mac80211 (cfg80211) + ath10k / ath10k-ct (mac.c, core.h, wmi.c) cleanly before compile.
 """
 import argparse
 import os
@@ -9,6 +9,7 @@ import re
 import sys
 
 MARKER = "KANO OS Superchannel 4920-6100 MHz"
+NUM_5G_CHANS = 237  # 4920..6100 MHz in 5 MHz steps
 
 def build_channel_table_entries(n_args=3):
     lines = []
@@ -26,6 +27,7 @@ def build_channel_table_entries(n_args=3):
             lines.append(f"\tCHAN5G({ch}, {freq}),")
         else:
             lines.append(f"\tCHAN5G({ch}, {freq}, 0),")
+    assert len(lines) == NUM_5G_CHANS
     return "\n".join(lines) + "\n"
 
 def patch_cfg80211_util(path):
@@ -77,38 +79,87 @@ def patch_cfg80211_util(path):
     print(f"[OK] Patched cfg80211 util.c: {path}")
     return True
 
-def patch_ath10k_mac(path):
-    txt = open(path, "r", encoding="utf-8").read()
+def patch_ath10k_dir(ath_dir, mac_path):
+    txt = open(mac_path, "r", encoding="utf-8").read()
+    m2g = re.search(r"ath10k_2ghz_channels\s*\[\s*\]\s*=\s*\{(.*?)\n\};", txt, re.DOTALL)
+    n2g = len(re.findall(r"CHAN2G\(", m2g.group(1))) if m2g else 14
+    total_chans = n2g + NUM_5G_CHANS
+
+    # 1. Patch mac.c
     if MARKER in txt:
-        print(f"[SKIP] Already patched ath10k mac.c: {path}")
-        return True
-    orig = txt
+        print(f"[SKIP] Already patched ath10k mac.c: {mac_path}")
+    else:
+        orig = txt
+        m = re.search(
+            r"(static\s+(?:const\s+)?struct\s+ieee80211_channel\s+ath10k_5ghz_channels\s*\[\s*\]\s*=\s*\{\s*\n)(.*?)(\n\};)",
+            txt,
+            re.DOTALL,
+        )
+        if not m:
+            raise RuntimeError(f"Could not locate ath10k_5ghz_channels[] in {mac_path}")
 
-    # Replace ath10k_5ghz_channels[] array contents with all 237 channels (4920-6100 MHz)
-    m = re.search(
-        r"(static\s+(?:const\s+)?struct\s+ieee80211_channel\s+ath10k_5ghz_channels\s*\[\s*\]\s*=\s*\{\s*\n)(.*?)(\n\};)",
-        txt,
-        re.DOTALL,
-    )
-    if not m:
-        raise RuntimeError(f"Could not locate ath10k_5ghz_channels[] in {path}")
+        sample = re.search(r"CHAN5G\(([^)]+)\)", m.group(2))
+        n_args = len(sample.group(1).split(",")) if sample else 3
+        entries = f"\t/* {MARKER} (237 channels, 5 MHz steps) */\n" + build_channel_table_entries(n_args)
+        txt = txt[: m.start(2)] + entries.rstrip("\n") + txt[m.end(2) :]
 
-    sample = re.search(r"CHAN5G\(([^)]+)\)", m.group(2))
-    n_args = len(sample.group(1).split(",")) if sample else 3
-    entries = f"\t/* {MARKER} (237 channels, 5 MHz steps) */\n" + build_channel_table_entries(n_args)
-    txt = txt[: m.start(2)] + entries.rstrip("\n") + txt[m.end(2) :]
+        # Ensure firmware low_5ghz_chan / high_5ghz_chan bounds allow 4920..6100 MHz
+        txt = re.sub(
+            r"(if\s*\(\s*ar->low_5ghz_chan\s*&&\s*ar->high_5ghz_chan\s*\)\s*\{)",
+            r"\1\n\t\t\tif (ar->low_5ghz_chan > 4920) ar->low_5ghz_chan = 4920;\n\t\t\tif (ar->high_5ghz_chan < 6100) ar->high_5ghz_chan = 6100;",
+            txt,
+        )
+        assert txt != orig
+        open(mac_path, "w", encoding="utf-8", newline="\n").write(txt)
+        print(f"[OK] Patched ath10k mac.c (n_args={n_args}, n2g={n2g}, total={total_chans}): {mac_path}")
 
-    # Ensure firmware low_5ghz_chan / high_5ghz_chan bounds allow 4920..6100 MHz
-    txt = re.sub(
-        r"(if\s*\(\s*ar->low_5ghz_chan\s*&&\s*ar->high_5ghz_chan\s*\)\s*\{)",
-        r"\1\n\t\t\tif (ar->low_5ghz_chan > 4920) ar->low_5ghz_chan = 4920;\n\t\t\tif (ar->high_5ghz_chan < 6100) ar->high_5ghz_chan = 6100;",
-        txt,
-    )
+    # 2. Patch core.h (ATH10K_NUM_CHANS & ATH10K_MAX_5G_CHAN for BUILD_BUG_ON + survey[])
+    core_h = os.path.join(ath_dir, "core.h")
+    if os.path.isfile(core_h):
+        ch = open(core_h, "r", encoding="utf-8").read()
+        if MARKER not in ch:
+            ch_new = re.sub(
+                r"(#define\s+ATH10K_NUM_CHANS\s+)\d+",
+                rf"\g<1>{total_chans} /* {MARKER} */",
+                ch,
+            )
+            ch_new = re.sub(
+                r"(#define\s+ATH10K_MAX_5G_CHAN\s+)\d+",
+                r"\g<1>240",
+                ch_new,
+            )
+            if ch_new != ch:
+                open(core_h, "w", encoding="utf-8", newline="\n").write(ch_new)
+                print(f"[OK] Patched ath10k core.h (ATH10K_NUM_CHANS={total_chans}, ATH10K_MAX_5G_CHAN=240): {core_h}")
 
-    assert txt != orig
-    open(path, "w", encoding="utf-8", newline="\n").write(txt)
-    print(f"[OK] Patched ath10k mac.c (n_args={n_args}, 237 channels, 4920-6100 MHz): {path}")
-    return True
+    # 3. Patch wmi.c (mgmt RX band selection so 5GHz channels 1..35 & 174..240 are never dropped or mapped to 2.4GHz)
+    wmi_c = os.path.join(ath_dir, "wmi.c")
+    if os.path.isfile(wmi_c):
+        wc = open(wmi_c, "r", encoding="utf-8").read()
+        if MARKER not in wc:
+            pat = re.compile(
+                r"if\s*\(\s*channel\s*>=\s*1\s*&&\s*channel\s*<=\s*14\s*\)\s*\{\s*\n"
+                r"\s*status->band\s*=\s*NL80211_BAND_2GHZ;\s*\n"
+                r"\s*\}\s*else\s*if\s*\(\s*channel\s*>=\s*36\s*&&\s*channel\s*<=\s*(?:ATH10K_MAX_5G_CHAN|\d+)\s*\)\s*\{\s*\n"
+                r"\s*status->band\s*=\s*NL80211_BAND_5GHZ;",
+            )
+            repl = (
+                f"/* {MARKER} */\n"
+                "\tif (ar->mac.sbands[NL80211_BAND_5GHZ].n_channels &&\n"
+                "\t    !ar->mac.sbands[NL80211_BAND_2GHZ].n_channels &&\n"
+                "\t    channel >= 1 && channel <= 240) {\n"
+                "\t\tstatus->band = NL80211_BAND_5GHZ;\n"
+                "\t} else if (channel >= 1 && channel <= 14) {\n"
+                "\t\tstatus->band = NL80211_BAND_2GHZ;\n"
+                "\t} else if (channel >= 15 && channel <= 240) {\n"
+                "\t\tstatus->band = NL80211_BAND_5GHZ;"
+            )
+            wc_new, count = pat.subn(repl, wc)
+            if count > 0:
+                open(wmi_c, "w", encoding="utf-8", newline="\n").write(wc_new)
+                print(f"[OK] Patched ath10k wmi.c mgmt-RX band mapping ({count}x): {wmi_c}")
+            else:
+                print(f"[WARN] mgmt-RX band pattern not found in {wmi_c}")
 
 def main():
     ap = argparse.ArgumentParser()
@@ -130,7 +181,7 @@ def main():
             elif args.target in ("all", "ath10k") and f == "mac.c" and ("ath10k" in norm):
                 content = open(p, "r", encoding="utf-8", errors="ignore").read()
                 if "ath10k_5ghz_channels" in content:
-                    patch_ath10k_mac(p)
+                    patch_ath10k_dir(root, p)
                     patched_ath += 1
 
     print(f"Summary (target={args.target}): patched_cfg80211={patched_cfg}, patched_ath10k={patched_ath}")

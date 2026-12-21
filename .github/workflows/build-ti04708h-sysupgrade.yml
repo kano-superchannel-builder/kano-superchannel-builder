@@ -31,7 +31,8 @@ jobs:
           mkdir -p ib && tar --zstd -xf ib.tar.zst -C ib --strip-components=1
           rm -f ib.tar.zst
           curl -fsSL "https://github.com/kano-superchannel-builder/kano-superchannel-builder/releases/download/v1.2-superchannel/kano-4920-6100-ti04708h-24.10.8.tar.gz" -o kano-237ch.tar.gz
-          ls -lh kano-237ch.tar.gz
+          curl -fsSL "https://github.com/kano-superchannel-builder/kano-superchannel-builder/releases/download/v1.2-superchannel/kano-wpad-ti04708h-24.10.8.tar.gz" -o kano-wpad.tar.gz
+          ls -lh kano-237ch.tar.gz kano-wpad.tar.gz
 
       - name: Assemble custom ROM files (237-CH modules + TI04-708H BDF/board + KANO OS v1.2 Pro)
         run: |
@@ -41,8 +42,10 @@ jobs:
           # 2. Exact TI04-708H QCA4019 BDF (board-2.bin with bmi_id 0:20 & 0:21) & CT firmware (firmware-5.bin)
           cp ti04708h-rom/board/board-2.bin custom_files/lib/firmware/ath10k/QCA4019/hw1.0/board-2.bin
           cp ti04708h-rom/board/firmware-5.bin custom_files/lib/firmware/ath10k/QCA4019/hw1.0/firmware-5.bin
-          # 3. Matching official 24.10.8 (6.6.144) 237-CH WMI-fixed kernel modules + 4900-6120 MHz regdb
+          # 3. Matching official 24.10.8 (6.6.144) 237-CH WMI-fixed kernel modules + 4900-6120 MHz regdb + Superchannel VHT80 wpad
           tar -xzf kano-237ch.tar.gz -C custom_files
+          tar -xzf kano-wpad.tar.gz -C custom_files
+          chmod 755 custom_files/usr/sbin/wpad
           # 4. Complete KANO OS v1.2 Pro Web UI, API, Ultra PtP Turbo Engine & first-boot init
           tar -xzf ti04708h-rom/kano-overlay.tar.gz -C custom_files
           chmod 755 custom_files/www/cgi-bin/kano-api \

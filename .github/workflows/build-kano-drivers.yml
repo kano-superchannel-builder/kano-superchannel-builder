@@ -68,26 +68,22 @@ jobs:
 
       - name: Package drop-in tarball for GAPD-7200
         run: |
-          mkdir -p out_7200/lib/modules/5.15.150 out_7200/lib/firmware
-          for ko in compat.ko cfg80211.ko mac80211.ko ath.ko; do
-            FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -path "*backports*" -name "$ko" | grep -v ipkg- | head -n1)
-            if [ -n "$FOUND" ]; then
-              echo "Including $ko <- $FOUND"
-              cp "$FOUND" out_7200/lib/modules/5.15.150/
-              modinfo "$FOUND" | grep -E "vermagic|depends" || true
-            else
-              echo "ERROR: Missing $ko" && exit 1
-            fi
+          mkdir -p out_7200/lib/modules/5.15.150 out_7200/lib/firmware tmp_ipk
+          for pkg in kmod-cfg80211 kmod-mac80211 kmod-ath kmod-ath10k-ct-smallbuffers; do
+            IPK=$(find sdk/bin/targets/ipq40xx/generic/packages -name "${pkg}_*.ipk" | head -n1)
+            echo "Extracting $pkg <- $IPK"
+            [ -n "$IPK" ] || { echo "ERROR: Missing $pkg ipk"; ls -la sdk/bin/targets/ipq40xx/generic/packages; exit 1; }
+            tar -xzf "$IPK" -C tmp_ipk ./data.tar.gz 2>/dev/null || tar -xzf "$IPK" -C tmp_ipk data.tar.gz
+            tar -xzf tmp_ipk/data.tar.gz -C tmp_ipk
+            find tmp_ipk -name "*.ko" -exec cp -f {} out_7200/lib/modules/5.15.150/ \;
+            rm -rf tmp_ipk/*
           done
-          for ko in ath10k_core.ko ath10k_pci.ko; do
-            FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -path "*ath10k-ct-smallbuffers*" -name "$ko" | grep -v ipkg- | head -n1)
-            [ -z "$FOUND" ] && FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -path "*ath10k-ct*" -name "$ko" | grep -v ipkg- | head -n1)
-            if [ -n "$FOUND" ]; then
-              echo "Including $ko <- $FOUND"
-              cp "$FOUND" out_7200/lib/modules/5.15.150/
-              modinfo "$FOUND" | grep -E "vermagic|depends" || true
+          for ko in compat.ko cfg80211.ko mac80211.ko ath.ko ath10k_core.ko ath10k_pci.ko; do
+            if [ -f "out_7200/lib/modules/5.15.150/$ko" ]; then
+              echo "[OK] $ko ($(stat -c%s "out_7200/lib/modules/5.15.150/$ko") bytes)"
+              modinfo "out_7200/lib/modules/5.15.150/$ko" | grep -E "vermagic|depends" || true
             else
-              echo "ERROR: Missing $ko" && exit 1
+              echo "ERROR: Missing $ko after ipk extraction!" && ls -la out_7200/lib/modules/5.15.150/ && exit 1
             fi
           done
           cp regulatory-kano-4920-6100.db out_7200/lib/firmware/regulatory.db
@@ -173,26 +169,22 @@ jobs:
 
       - name: Package drop-in tarball for KT TI04-708H
         run: |
-          mkdir -p out_708/lib/modules/6.6.144 out_708/lib/firmware
-          for ko in compat.ko cfg80211.ko mac80211.ko ath.ko; do
-            FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -path "*backports*" -name "$ko" | grep -v ipkg- | head -n1)
-            if [ -n "$FOUND" ]; then
-              echo "Including $ko <- $FOUND"
-              cp "$FOUND" out_708/lib/modules/6.6.144/
-              modinfo "$FOUND" | grep -E "vermagic|depends" || true
-            elif [ "$ko" != "compat.ko" ]; then
-              echo "ERROR: Missing $ko" && exit 1
-            fi
+          mkdir -p out_708/lib/modules/6.6.144 out_708/lib/firmware tmp_ipk
+          for pkg in kmod-cfg80211 kmod-mac80211 kmod-ath kmod-ath10k-ct-smallbuffers; do
+            IPK=$(find sdk/bin/targets/ipq40xx/generic/packages -name "${pkg}_*.ipk" | head -n1)
+            echo "Extracting $pkg <- $IPK"
+            [ -n "$IPK" ] || { echo "ERROR: Missing $pkg ipk"; ls -la sdk/bin/targets/ipq40xx/generic/packages; exit 1; }
+            tar -xzf "$IPK" -C tmp_ipk ./data.tar.gz 2>/dev/null || tar -xzf "$IPK" -C tmp_ipk data.tar.gz
+            tar -xzf tmp_ipk/data.tar.gz -C tmp_ipk
+            find tmp_ipk -name "*.ko" -exec cp -f {} out_708/lib/modules/6.6.144/ \;
+            rm -rf tmp_ipk/*
           done
-          for ko in ath10k_core.ko ath10k_pci.ko; do
-            FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -path "*ath10k-ct-smallbuffers*" -name "$ko" | grep -v ipkg- | head -n1)
-            [ -z "$FOUND" ] && FOUND=$(find sdk/build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi -path "*ath10k-ct*" -name "$ko" | grep -v ipkg- | head -n1)
-            if [ -n "$FOUND" ]; then
-              echo "Including $ko <- $FOUND"
-              cp "$FOUND" out_708/lib/modules/6.6.144/
-              modinfo "$FOUND" | grep -E "vermagic|depends" || true
-            else
-              echo "ERROR: Missing $ko" && exit 1
+          for ko in compat.ko cfg80211.ko mac80211.ko ath.ko ath10k_core.ko ath10k_pci.ko; do
+            if [ -f "out_708/lib/modules/6.6.144/$ko" ]; then
+              echo "[OK] $ko ($(stat -c%s "out_708/lib/modules/6.6.144/$ko") bytes)"
+              modinfo "out_708/lib/modules/6.6.144/$ko" | grep -E "vermagic|depends" || true
+            elif [ "$ko" != "compat.ko" ]; then
+              echo "ERROR: Missing $ko after ipk extraction!" && ls -la out_708/lib/modules/6.6.144/ && exit 1
             fi
           done
           cp regulatory-kano-4920-6100.db out_708/lib/firmware/regulatory.db

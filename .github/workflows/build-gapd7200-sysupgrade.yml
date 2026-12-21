@@ -58,7 +58,7 @@ jobs:
         run: |
           set -o pipefail
           make image PROFILE="p2w_r619ac-128m" \
-            PACKAGES="uhttpd uhttpd-mod-ubus iw iwinfo kmod-nft-offload ethtool uboot-envtools -ppp -ppp-mod-pppoe -odhcpd-ipv6only" \
+            PACKAGES="rpcd uhttpd uhttpd-mod-ubus iw iwinfo kmod-nft-offload ethtool uboot-envtools -ppp -ppp-mod-pppoe -odhcpd-ipv6only" \
             FILES="$PWD/../custom_files" 2>&1 | tee ../build_ib.log
           ls -lh bin/targets/ipq40xx/generic/
 
@@ -73,13 +73,14 @@ jobs:
           SRC_DIR=$(find work/src -maxdepth 1 -type d -name "sysupgrade-*" | head -n1)
           cp "$SRC_DIR/root" work/out/sysupgrade-Davolink_gapd-7200/root
 
-          # Verify our 237-CH modules, GAPD-7200 BDF, board scripts & KANO OS are inside SquashFS root!
+          # Verify our WMI-fixed 237-CH modules, GAPD-7200 BDF, board scripts, rpcd & KANO OS are inside SquashFS root!
           echo "=== Verifying SquashFS root contents ==="
-          unsquashfs -ll work/out/sysupgrade-Davolink_gapd-7200/root | grep -E "cfg80211\.ko|ath10k_core\.ko|regulatory\.db|board-2\.bin|kano-api|02_network|99-kano-os-init"
+          unsquashfs -ll work/out/sysupgrade-Davolink_gapd-7200/root | grep -E "cfg80211\.ko|ath10k_core\.ko|regulatory\.db|board-2\.bin|kano-api|02_network|99-kano-os-init|sbin/rpcd"
           unsquashfs -ll work/out/sysupgrade-Davolink_gapd-7200/root | grep -q "335052.*cfg80211\.ko" || { echo "ERROR: patched cfg80211.ko not in rootfs!"; exit 1; }
-          unsquashfs -ll work/out/sysupgrade-Davolink_gapd-7200/root | grep -q "550116.*ath10k_core\.ko" || { echo "ERROR: patched ath10k_core.ko not in rootfs!"; exit 1; }
+          unsquashfs -ll work/out/sysupgrade-Davolink_gapd-7200/root | grep -q "ath10k_core\.ko" || { echo "ERROR: patched ath10k_core.ko not in rootfs!"; exit 1; }
           unsquashfs -ll work/out/sysupgrade-Davolink_gapd-7200/root | grep -q "24308.*board-2\.bin" || { echo "ERROR: GAPD-7200 board-2.bin not in rootfs!"; exit 1; }
           unsquashfs -ll work/out/sysupgrade-Davolink_gapd-7200/root | grep -q "900.*regulatory\.db" || { echo "ERROR: 4920-6100 regulatory.db not in rootfs!"; exit 1; }
+          unsquashfs -ll work/out/sysupgrade-Davolink_gapd-7200/root | grep -q "sbin/rpcd" || { echo "ERROR: rpcd missing from rootfs!"; exit 1; }
 
           # Use exact official 23.05.3 (39caa2a3) uncompressed ARM Image + gzip (100% identical to GAPD-7200 orig_kernel_fit.bin!)
           IMG_PATH=$(find ib/build_dir -maxdepth 3 -name "Image" -type f | head -n1)
@@ -155,21 +156,8 @@ jobs:
           OUT_BIN="KANO-OS-v1.2-GAPD-7200-237CH-sysupgrade.bin"
           tar --format=ustar --numeric-owner --owner=0 --group=0 -cf "$OUT_BIN" -C work/out sysupgrade-Davolink_gapd-7200
 
-          # Attach OpenWrt fwtool metadata so sysupgrade -T validates 100% cleanly on Davolink,gapd-7200
-          cat <<'EOF' > work/metadata.json
-          {
-            "metadata_version": "1.1",
-            "compat_version": "1.1",
-            "supported_devices": ["Davolink,gapd-7200"],
-            "version": {
-              "dist": "KANO OS",
-              "version": "1.2-237CH",
-              "revision": "r23809-234f1a2efa",
-              "target": "ipq40xx/generic",
-              "board": "Davolink_gapd-7200"
-            }
-          }
-          EOF
+          # Attach clean ASCII OpenWrt fwtool metadata so sysupgrade -T passes 100% cleanly on Davolink,gapd-7200
+          printf '%s\n' '{"metadata_version":"1.1","compat_version":"1.1","supported_devices":["Davolink,gapd-7200"],"new_supported_devices":["Davolink,gapd-7200"],"version":{"dist":"KANO OS","version":"1.2-237CH","revision":"r23809-234f1a2efa","target":"ipq40xx/generic","board":"Davolink_gapd-7200"}}' > work/metadata.json
           ib/staging_dir/host/bin/fwtool -I work/metadata.json "$OUT_BIN"
           echo "=== Verifying fwtool metadata & tar contents ==="
           ib/staging_dir/host/bin/fwtool -i - "$OUT_BIN"

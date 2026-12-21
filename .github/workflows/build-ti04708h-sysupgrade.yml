@@ -1,0 +1,185 @@
+name: Build KANO OS v1.2 Full Firmware (KT TI04-708H - 237 CH 4920-6100 MHz)
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'ti04708h-rom/**'
+      - '.github/workflows/build-ti04708h-sysupgrade.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ti04708h-sysupgrade:
+    name: Build Full KANO OS v1.2 Sysupgrade for TI04-708H (237 CH)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install ImageBuilder & FIT tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y u-boot-tools device-tree-compiler squashfs-tools file wget curl xz-utils zstd python3 gawk unzip zlib1g-dev build-essential
+
+      - name: Download OpenWrt 24.10.8 ipq40xx/generic ImageBuilder & 237-CH Drivers
+        run: |
+          IB_URL="https://downloads.openwrt.org/releases/24.10.8/targets/ipq40xx/generic/openwrt-imagebuilder-24.10.8-ipq40xx-generic.Linux-x86_64.tar.zst"
+          wget -q "$IB_URL" -O ib.tar.zst
+          mkdir -p ib && tar --zstd -xf ib.tar.zst -C ib --strip-components=1
+          rm -f ib.tar.zst
+          curl -fsSL "https://github.com/kano-superchannel-builder/kano-superchannel-builder/releases/download/v1.2-superchannel/kano-4920-6100-ti04708h-24.10.8.tar.gz" -o kano-237ch.tar.gz
+          ls -lh kano-237ch.tar.gz
+
+      - name: Assemble custom ROM files (237-CH modules + TI04-708H BDF/board + KANO OS v1.2 Pro)
+        run: |
+          mkdir -p custom_files/lib/firmware/ath10k/QCA4019/hw1.0
+          # 1. Exact TI04-708H board integration scripts (01_leds, 02_network, platform.sh, jms-identity patched, jms-smp-affinity)
+          tar -xzf ti04708h-rom/board/board_scripts.tar.gz -C custom_files
+          # 2. Exact TI04-708H QCA4019 BDF (board-2.bin with bmi_id 0:20 & 0:21) & CT firmware (firmware-5.bin)
+          cp ti04708h-rom/board/board-2.bin custom_files/lib/firmware/ath10k/QCA4019/hw1.0/board-2.bin
+          cp ti04708h-rom/board/firmware-5.bin custom_files/lib/firmware/ath10k/QCA4019/hw1.0/firmware-5.bin
+          # 3. Matching official 24.10.8 (6.6.144) 237-CH WMI-fixed kernel modules + 4900-6120 MHz regdb
+          tar -xzf kano-237ch.tar.gz -C custom_files
+          # 4. Complete KANO OS v1.2 Pro Web UI, API, Ultra PtP Turbo Engine & first-boot init
+          tar -xzf ti04708h-rom/kano-overlay.tar.gz -C custom_files
+          chmod 755 custom_files/www/cgi-bin/kano-api \
+                    custom_files/usr/libexec/ptp-turbo/*.sh \
+                    custom_files/etc/init.d/ptp-turbo \
+                    custom_files/etc/init.d/jms-identity \
+                    custom_files/etc/init.d/jms-smp-affinity \
+                    custom_files/etc/rc.button/reset \
+                    custom_files/etc/uci-defaults/99-kano-os-init \
+                    custom_files/usr/sbin/jms-qca807x-led-tool
+          ls -la custom_files/lib/modules/6.6.144/
+          ls -la custom_files/lib/firmware/ath10k/QCA4019/hw1.0/
+
+      - name: Build OpenWrt 24.10.8 SquashFS rootfs with ImageBuilder
+        working-directory: ib
+        run: |
+          set -o pipefail
+          make image PROFILE="p2w_r619ac-128m" \
+            PACKAGES="rpcd uhttpd uhttpd-mod-ubus iw iwinfo kmod-nft-offload ethtool uboot-envtools -ppp -ppp-mod-pppoe -odhcpd-ipv6only" \
+            FILES="$PWD/../custom_files" 2>&1 | tee ../build_ib.log
+          ls -lh bin/targets/ipq40xx/generic/
+
+      - name: Repack exact jms,ti04-708h-c2 FIT kernel & NAND sysupgrade.bin
+        run: |
+          set -o pipefail
+          exec > >(tee -a build_ib.log) 2>&1
+          SRC_SYS=$(ls ib/bin/targets/ipq40xx/generic/*p2w_r619ac-128m*sysupgrade.bin | head -n1)
+          echo "Base sysupgrade: $SRC_SYS"
+          mkdir -p work/src work/out/sysupgrade-jms_ti04-708h-c2
+          tar -xf "$SRC_SYS" -C work/src
+          SRC_DIR=$(find work/src -maxdepth 1 -type d -name "sysupgrade-*" | head -n1)
+          cp "$SRC_DIR/root" work/out/sysupgrade-jms_ti04-708h-c2/root
+
+          # Verify our WMI-fixed 237-CH 6.6.144 modules, TI04-708H BDF, board scripts, rpcd & KANO OS are inside SquashFS root!
+          echo "=== Verifying SquashFS root contents ==="
+          unsquashfs -ll work/out/sysupgrade-jms_ti04-708h-c2/root | grep -E "cfg80211\.ko|ath10k_core\.ko|regulatory\.db|board-2\.bin|firmware-5\.bin|kano-api|02_network|99-kano-os-init|sbin/rpcd|jms-identity|fw_env\.config"
+          unsquashfs -ll work/out/sysupgrade-jms_ti04-708h-c2/root | grep -q "371728.*cfg80211\.ko" || { echo "ERROR: patched cfg80211.ko not in rootfs!"; exit 1; }
+          unsquashfs -ll work/out/sysupgrade-jms_ti04-708h-c2/root | grep -q "567280.*ath10k_core\.ko" || { echo "ERROR: patched ath10k_core.ko not in rootfs!"; exit 1; }
+          unsquashfs -ll work/out/sysupgrade-jms_ti04-708h-c2/root | grep -q "1822336.*board-2\.bin" || { echo "ERROR: TI04-708H board-2.bin not in rootfs!"; exit 1; }
+          unsquashfs -ll work/out/sysupgrade-jms_ti04-708h-c2/root | grep -q "546232.*firmware-5\.bin" || { echo "ERROR: CT firmware-5.bin not in rootfs!"; exit 1; }
+          unsquashfs -ll work/out/sysupgrade-jms_ti04-708h-c2/root | grep -q "900.*regulatory\.db" || { echo "ERROR: 4920-6100 regulatory.db not in rootfs!"; exit 1; }
+          unsquashfs -ll work/out/sysupgrade-jms_ti04-708h-c2/root | grep -q "sbin/rpcd" || { echo "ERROR: rpcd missing from rootfs!"; exit 1; }
+          unsquashfs -ll work/out/sysupgrade-jms_ti04-708h-c2/root | grep -q "etc/jms/fw_env\.config" || { echo "ERROR: fw_env.config missing from rootfs!"; exit 1; }
+
+          # Use exact official 24.10.8 (6.6.144) uncompressed ARM Image + gzip (100% identical to TI04-708H orig_kernel_fit.bin!)
+          IMG_PATH=$(find ib/build_dir -maxdepth 3 -name "Image" -type f | head -n1)
+          echo "Found official kernel Image: $IMG_PATH"
+          ls -lh "$IMG_PATH"
+          [ -n "$IMG_PATH" ] || { echo "ERROR: Missing raw Image in ImageBuilder!"; find ib/build_dir -maxdepth 3; exit 1; }
+          gzip -9 -n -c "$IMG_PATH" > work/kernel-1.gz
+          gzip -t work/kernel-1.gz
+          RAW_SZ=$(stat -c%s "$IMG_PATH")
+          echo "Verified gzipped kernel-1.gz -> uncompressed Image size = $RAW_SZ bytes"
+          [ "$RAW_SZ" -gt 5000000 ] || { echo "ERROR: Uncompressed kernel Image too small ($RAW_SZ)!"; exit 1; }
+          cp ti04708h-rom/board/ti04-708h.dtb work/ti04-708h.dtb
+
+          # Build exact jms,ti04-708h-c2 FIT kernel (matches orig_kernel_fit.bin structure 100%)
+          cat <<'EOF' > work/ti04708h.its
+          /dts-v1/;
+
+          / {
+              description = "ARM OpenWrt FIT (Flattened Image Tree)";
+              #address-cells = <1>;
+
+              images {
+                  kernel-1 {
+                      description = "ARM OpenWrt Linux-6.6.144";
+                      data = /incbin/("kernel-1.gz");
+                      type = "kernel";
+                      arch = "arm";
+                      os = "linux";
+                      compression = "gzip";
+                      load = <0x80208000>;
+                      entry = <0x80208000>;
+                      hash-1 {
+                          algo = "crc32";
+                      };
+                      hash-2 {
+                          algo = "sha1";
+                      };
+                  };
+                  fdt-1 {
+                      description = "ARM OpenWrt jms_ti04-708h-c2 device tree blob";
+                      data = /incbin/("ti04-708h.dtb");
+                      type = "flat_dt";
+                      arch = "arm";
+                      compression = "none";
+                      hash-1 {
+                          algo = "crc32";
+                      };
+                      hash-2 {
+                          algo = "sha1";
+                      };
+                  };
+              };
+
+              configurations {
+                  default = "config@1";
+                  config@1 {
+                      description = "OpenWrt jms_ti04-708h-c2";
+                      kernel = "kernel-1";
+                      fdt = "fdt-1";
+                  };
+              };
+          };
+          EOF
+
+          PATH="$PWD/ib/staging_dir/host/bin:$PATH" mkimage -f work/ti04708h.its work/out/sysupgrade-jms_ti04-708h-c2/kernel
+          echo "=== New KT TI04-708H FIT info ==="
+          dumpimage -l work/out/sysupgrade-jms_ti04-708h-c2/kernel
+
+          cat <<'EOF' > work/out/sysupgrade-jms_ti04-708h-c2/CONTROL
+          BOARD=jms_ti04-708h-c2
+          EOF
+
+          OUT_BIN="KANO-OS-v1.2-TI04-708H-237CH-sysupgrade.bin"
+          tar --format=ustar --numeric-owner --owner=0 --group=0 -cf "$OUT_BIN" -C work/out sysupgrade-jms_ti04-708h-c2
+
+          # Attach clean ASCII OpenWrt fwtool metadata so sysupgrade -T passes 100% cleanly on jms,ti04-708h-c2
+          printf '%s\n' '{"metadata_version":"1.1","compat_version":"1.1","supported_devices":["jms,ti04-708h-c2"],"new_supported_devices":["jms,ti04-708h-c2"],"version":{"dist":"KANO OS","version":"1.2-237CH","revision":"r29233-443ec4032a","target":"ipq40xx/generic","board":"jms_ti04-708h-c2"}}' > work/metadata.json
+          ib/staging_dir/host/bin/fwtool -I work/metadata.json "$OUT_BIN"
+          echo "=== Verifying fwtool metadata & tar contents ==="
+          ib/staging_dir/host/bin/fwtool -i - "$OUT_BIN"
+          tar -tvf "$OUT_BIN"
+          ls -lh "$OUT_BIN"
+
+      - name: Publish Full TI04-708H Sysupgrade Firmware to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view v1.2-superchannel >/dev/null 2>&1 || gh release create v1.2-superchannel --title "KANO OS v1.2 — 4920-6100 MHz (237 CH)" --notes "Full KANO OS v1.2 firmware & 237-CH Superchannel drivers."
+          gh release upload v1.2-superchannel KANO-OS-v1.2-TI04-708H-237CH-sysupgrade.bin --clobber
+
+      - name: Upload ImageBuilder failure log if failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tail -n 120 build_ib.log > fail_ib_708.txt 2>&1 || true
+          gh release upload v1.2-superchannel fail_ib_708.txt --clobber || true

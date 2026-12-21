@@ -144,7 +144,7 @@ jobs:
           };
           EOF
 
-          mkimage -f work/gapd7200.its work/out/sysupgrade-Davolink_gapd-7200/kernel
+          PATH="$PWD/ib/staging_dir/host/bin:$PATH" mkimage -f work/gapd7200.its work/out/sysupgrade-Davolink_gapd-7200/kernel
           echo "=== New Davolink GAPD-7200 FIT info ==="
           dumpimage -l work/out/sysupgrade-Davolink_gapd-7200/kernel
 

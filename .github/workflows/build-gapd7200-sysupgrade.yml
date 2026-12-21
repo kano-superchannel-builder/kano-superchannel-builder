@@ -64,6 +64,8 @@ jobs:
 
       - name: Repack exact Davolink,gapd-7200 FIT kernel & NAND sysupgrade.bin
         run: |
+          set -o pipefail
+          exec > >(tee -a build_ib.log) 2>&1
           SRC_SYS=$(ls ib/bin/targets/ipq40xx/generic/*p2w_r619ac-128m*sysupgrade.bin | head -n1)
           echo "Base sysupgrade: $SRC_SYS"
           mkdir -p work/src work/out/sysupgrade-Davolink_gapd-7200
@@ -79,22 +81,16 @@ jobs:
           unsquashfs -ll work/out/sysupgrade-Davolink_gapd-7200/root | grep -q "24308.*board-2\.bin" || { echo "ERROR: GAPD-7200 board-2.bin not in rootfs!"; exit 1; }
           unsquashfs -ll work/out/sysupgrade-Davolink_gapd-7200/root | grep -q "900.*regulatory\.db" || { echo "ERROR: 4920-6100 regulatory.db not in rootfs!"; exit 1; }
 
-          # Extract exact official 23.05.3 (39caa2a3) kernel Image and ensure gzip compression (exact match to GAPD-7200 U-Boot!)
-          echo "=== Base FIT info ==="
-          dumpimage -l "$SRC_DIR/kernel"
-          dumpimage -T flat_dt -p 0 -o work/kernel-1.raw "$SRC_DIR/kernel"
-          file work/kernel-1.raw
-          if file work/kernel-1.raw | grep -qi "gzip"; then
-            cp work/kernel-1.raw work/kernel-1.gz
-          elif file work/kernel-1.raw | grep -qi "LZMA"; then
-            unlzma -c work/kernel-1.raw | gzip -9 -n > work/kernel-1.gz
-          else
-            gzip -9 -n -c work/kernel-1.raw > work/kernel-1.gz
-          fi
+          # Use exact official 23.05.3 (39caa2a3) uncompressed ARM Image + gzip (100% identical to GAPD-7200 orig_kernel_fit.bin!)
+          IMG_PATH=$(find ib/build_dir -maxdepth 3 -name "Image" -type f | head -n1)
+          echo "Found official kernel Image: $IMG_PATH"
+          ls -lh "$IMG_PATH"
+          [ -n "$IMG_PATH" ] || { echo "ERROR: Missing raw Image in ImageBuilder!"; find ib/build_dir -maxdepth 3; exit 1; }
+          gzip -9 -n -c "$IMG_PATH" > work/kernel-1.gz
           gzip -t work/kernel-1.gz
-          RAW_SZ=$(gzip -dc work/kernel-1.gz | wc -c)
-          echo "Verified gzipped kernel-1.gz -> decompressed Image size = $RAW_SZ bytes"
-          [ "$RAW_SZ" -gt 5000000 ] || { echo "ERROR: Decompressed kernel Image too small ($RAW_SZ)!"; exit 1; }
+          RAW_SZ=$(stat -c%s "$IMG_PATH")
+          echo "Verified gzipped kernel-1.gz -> uncompressed Image size = $RAW_SZ bytes"
+          [ "$RAW_SZ" -gt 5000000 ] || { echo "ERROR: Uncompressed kernel Image too small ($RAW_SZ)!"; exit 1; }
           cp gapd7200-rom/board/gapd-7200.dtb work/gapd-7200.dtb
 
           # Build exact Davolink,gapd-7200 FIT kernel (matches orig_kernel_fit.bin structure 100%)

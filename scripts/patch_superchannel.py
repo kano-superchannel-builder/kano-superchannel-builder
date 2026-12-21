@@ -109,6 +109,99 @@ def patch_ath10k_dir(ath_dir, mac_path):
             r"\1\n\t\t\tif (ar->low_5ghz_chan > 4920) ar->low_5ghz_chan = 4920;\n\t\t\tif (ar->high_5ghz_chan < 6100) ar->high_5ghz_chan = 6100;",
             txt,
         )
+
+        # Patch A: Keep WMI_SCAN_CHAN_LIST <= 60 channels (<= 1456 B < 2048 B QCA4019 CE max!)
+        old_wmi_list = "ret = ath10k_wmi_scan_chan_list(ar, &arg);"
+        if old_wmi_list in txt:
+            new_wmi_list = (
+                "/* KANO OS: Keep WMI_SCAN_CHAN_LIST <= 60 channels (< 2048 B CE limit) */\n"
+                "\tif (arg.n_channels > 60) {\n"
+                "\t\tstruct wmi_scan_chan_list_arg sub = {0};\n"
+                "\t\tint step = (arg.n_channels + 59) / 60;\n"
+                "\t\tint k, dst = 0;\n"
+                "\t\tsub.channels = kcalloc(60, sizeof(*sub.channels), GFP_KERNEL);\n"
+                "\t\tif (sub.channels) {\n"
+                "\t\t\tfor (k = 0; k < arg.n_channels && dst < 60; k += step)\n"
+                "\t\t\t\tsub.channels[dst++] = arg.channels[k];\n"
+                "\t\t\tsub.n_channels = dst;\n"
+                "\t\t\tret = ath10k_wmi_scan_chan_list(ar, &sub);\n"
+                "\t\t\tkfree(sub.channels);\n"
+                "\t\t} else {\n"
+                "\t\t\tret = -ENOMEM;\n"
+                "\t\t}\n"
+                "\t} else {\n"
+                "\t\tret = ath10k_wmi_scan_chan_list(ar, &arg);\n"
+                "\t}"
+            )
+            txt = txt.replace(old_wmi_list, new_wmi_list, 1)
+            print(f"[OK] Patched ath10k_mac_update_channel_list (<=60 ch WMI cap): {mac_path}")
+
+        # Patch B: In ath10k_start_scan(), cap to <=60 channels and push exact scan freqs to firmware
+        old_scan = re.search(
+            r"if\s*\(\s*req->n_channels\s*\)\s*\{\s*\n"
+            r"\s*arg\.n_channels\s*=\s*req->n_channels;\s*\n"
+            r"\s*for\s*\(\s*i\s*=\s*0;\s*i\s*<\s*arg\.n_channels;\s*i\+\+\s*\)\s*\n"
+            r"\s*arg\.channels\[i\]\s*=\s*req->channels\[i\]->center_freq;\s*\n"
+            r"\s*\}",
+            txt,
+        )
+        if old_scan:
+            new_scan = (
+                "if (req->n_channels) {\n"
+                "\t\t/* KANO OS: Push exact requested scan freqs (<=60) to firmware before scan */\n"
+                "\t\tu32 max_ch = min_t(u32, ARRAY_SIZE(arg.channels), 60);\n"
+                "\t\tstruct wmi_scan_chan_list_arg sc_arg = {0};\n"
+                "\t\targ.n_channels = min_t(u32, req->n_channels, max_ch);\n"
+                "\t\tsc_arg.n_channels = arg.n_channels;\n"
+                "\t\tsc_arg.channels = kcalloc(arg.n_channels, sizeof(*sc_arg.channels), GFP_KERNEL);\n"
+                "\t\tif (sc_arg.channels) {\n"
+                "\t\t\tfor (i = 0; i < arg.n_channels; i++) {\n"
+                "\t\t\t\tstruct ieee80211_channel *c = req->channels[i];\n"
+                "\t\t\t\tstruct wmi_channel_arg *wc = &sc_arg.channels[i];\n"
+                "\t\t\t\twc->freq = c->center_freq;\n"
+                "\t\t\t\twc->band_center_freq1 = c->center_freq;\n"
+                "\t\t\t\twc->allow_ht = true;\n"
+                "\t\t\t\twc->allow_vht = true;\n"
+                "\t\t\t\twc->allow_ibss = true;\n"
+                "\t\t\t\twc->ht40plus = !(c->flags & IEEE80211_CHAN_NO_HT40PLUS);\n"
+                "\t\t\t\twc->max_power = c->max_power * 2;\n"
+                "\t\t\t\twc->max_reg_power = c->max_reg_power * 2;\n"
+                "\t\t\t\twc->max_antenna_gain = ath10k_get_max_antenna_gain(ar, c->max_antenna_gain);\n"
+                "\t\t\t\twc->mode = (c->band == NL80211_BAND_2GHZ) ? MODE_11G : MODE_11A;\n"
+                "\t\t\t}\n"
+                "\t\t\tath10k_wmi_scan_chan_list(ar, &sc_arg);\n"
+                "\t\t\tkfree(sc_arg.channels);\n"
+                "\t\t}\n"
+                "\t\tfor (i = 0; i < arg.n_channels; i++)\n"
+                "\t\t\targ.channels[i] = req->channels[i]->center_freq;\n"
+                "\t}"
+            )
+            txt = txt[: old_scan.start()] + new_scan + txt[old_scan.end() :]
+            print(f"[OK] Patched ath10k_start_scan (dynamic WMI scan_chan_list): {mac_path}")
+
+        # Patch C: In ath10k_vdev_start_restart(), push target 5GHz channel before vdev start/restart
+        old_vdev = re.search(
+            r"(if\s*\(\s*restart\s*\)\s*\n\s*ret\s*=\s*ath10k_wmi_vdev_restart\(ar,\s*&arg\);\s*\n\s*else\s*\n\s*ret\s*=\s*ath10k_wmi_vdev_start\(ar,\s*&arg\);)",
+            txt,
+        )
+        if old_vdev:
+            new_vdev = (
+                "/* KANO OS: Ensure target 5GHz superchannel is registered in firmware before vdev start */\n"
+                "\tif (chandef->chan->band == NL80211_BAND_5GHZ) {\n"
+                "\t\tstruct wmi_channel_arg kch = arg.channel;\n"
+                "\t\tstruct wmi_scan_chan_list_arg ksc = { .n_channels = 1, .channels = &kch };\n"
+                "\t\tkch.band_center_freq1 = kch.freq;\n"
+                "\t\tkch.mode = MODE_11A;\n"
+                "\t\tkch.allow_ht = true;\n"
+                "\t\tkch.allow_vht = true;\n"
+                "\t\tkch.allow_ibss = true;\n"
+                "\t\tkch.ht40plus = true;\n"
+                "\t\tath10k_wmi_scan_chan_list(ar, &ksc);\n"
+                "\t}\n\n\t" + old_vdev.group(1)
+            )
+            txt = txt[: old_vdev.start()] + new_vdev + txt[old_vdev.end() :]
+            print(f"[OK] Patched ath10k_vdev_start_restart (target 5GHz channel sync): {mac_path}")
+
         assert txt != orig
         open(mac_path, "w", encoding="utf-8", newline="\n").write(txt)
         print(f"[OK] Patched ath10k mac.c (n_args={n_args}, n2g={n2g}, total={total_chans}): {mac_path}")

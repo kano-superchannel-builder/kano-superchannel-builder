@@ -75,10 +75,12 @@ jobs:
           fi
           cp -fpR "$BP"/net/mac80211/*.h "$BP"/include/* "$STG/usr/include/mac80211/"
           cp -fpR "$BP"/backport-include/* "$STG/usr/include/mac80211-backport/"
+          mkdir -p "$STG/usr/include/mac80211-backport/backport"
+          cp -f "$BP/include/backport/autoconf.h" "$STG/usr/include/mac80211-backport/backport/autoconf.h"
           cp -fpR "$BP"/net/mac80211/rate.h "$STG/usr/include/net/mac80211/"
           cp -fpR "$BP"/drivers/net/wireless/ath/*.h "$STG/usr/include/mac80211/ath/"
           rm -f "$STG/usr/include/mac80211-backport/linux/module.h"
-          ls -la "$STG/usr/include/mac80211/backport/" "$STG/usr/include/mac80211/ath/"
+          ls -la "$STG/usr/include/mac80211-backport/backport/" "$STG/usr/include/mac80211/ath/"
 
       - name: Prepare, patch & compile ONLY ath10k-ct-smallbuffers (237-CH WMI Chunked)
         working-directory: sdk
@@ -86,7 +88,9 @@ jobs:
           set -o pipefail
           make package/feeds/base/ath10k-ct/prepare V=s
           python3 ../scripts/patch_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi --target ath10k
-          # Compile directly without triggering mac80211/openssl dependency chain!
+          # Compile directly with SDK toolchain in PATH (skips openssl/backports, ~15 sec!)
+          TC_BIN=$(ls -d "$PWD"/staging_dir/toolchain-*/bin | head -n1)
+          PATH="$TC_BIN:$PWD/staging_dir/host/bin:$PWD/staging_dir/hostpkg/bin:$PATH" \
           make -C feeds/base/package/kernel/ath10k-ct \
             TOPDIR="$PWD" \
             BUILD_VARIANT=smallbuffers \

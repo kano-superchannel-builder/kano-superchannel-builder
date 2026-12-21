@@ -49,7 +49,7 @@ jobs:
           make defconfig
           # Prepare wpad-basic-mbedtls, generate exact quilt patch 999-kano-superchannel-vht80.patch, clean & compile!
           make package/feeds/base/hostapd/prepare BUILD_VARIANT=wpad-basic-mbedtls V=s 2>&1 | tee ../build_wpad_7200.log
-          SRC_DIR=$(find build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi/hostapd-wpad-basic-mbedtls -maxdepth 1 -type d -name "hostapd-*" | head -n1)
+          SRC_DIR=$(find build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi/hostapd-wpad-basic-mbedtls -mindepth 1 -maxdepth 1 -type d -name "hostapd-*" | head -n1)
           cp "$SRC_DIR/src/common/hw_features_common.c" "$SRC_DIR/src/common/hw_features_common.c.orig"
           python3 ../wpad-scripts/patch_wpad_superchannel.py "$SRC_DIR"
           (cd "$SRC_DIR" && diff -u src/common/hw_features_common.c.orig src/common/hw_features_common.c || true) > feeds/base/package/network/services/hostapd/patches/999-kano-superchannel-vht80.patch
@@ -125,7 +125,7 @@ jobs:
           EOF
           make defconfig
           make package/feeds/base/hostapd/prepare BUILD_VARIANT=wpad-basic-mbedtls V=s 2>&1 | tee ../build_wpad_708.log
-          SRC_DIR=$(find build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi/hostapd-wpad-basic-mbedtls -maxdepth 1 -type d -name "hostapd-*" | head -n1)
+          SRC_DIR=$(find build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi/hostapd-wpad-basic-mbedtls -mindepth 1 -maxdepth 1 -type d -name "hostapd-*" | head -n1)
           cp "$SRC_DIR/src/common/hw_features_common.c" "$SRC_DIR/src/common/hw_features_common.c.orig"
           python3 ../wpad-scripts/patch_wpad_superchannel.py "$SRC_DIR"
           (cd "$SRC_DIR" && diff -u src/common/hw_features_common.c.orig src/common/hw_features_common.c || true) > feeds/base/package/network/services/hostapd/patches/999-kano-superchannel-vht80.patch

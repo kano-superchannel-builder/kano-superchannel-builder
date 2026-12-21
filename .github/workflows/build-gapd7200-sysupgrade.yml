@@ -56,9 +56,10 @@ jobs:
       - name: Build OpenWrt 23.05.3 SquashFS rootfs with ImageBuilder
         working-directory: ib
         run: |
+          set -o pipefail
           make image PROFILE="p2w_r619ac-128m" \
-            PACKAGES="uhttpd uhttpd-mod-ubus iw iwinfo wpad-basic-mbedtls kmod-ath10k-ct-smallbuffers ath10k-firmware-qca4019-ct kmod-nft-offload ip-full ethtool-full uboot-envtools -ppp -ppp-mod-pppoe -odhcpd-ipv6only -ip6tables -kmod-ip6tables" \
-            FILES="$PWD/../custom_files"
+            PACKAGES="uhttpd uhttpd-mod-ubus iw iwinfo kmod-nft-offload ethtool uboot-envtools -ppp -ppp-mod-pppoe -odhcpd-ipv6only" \
+            FILES="$PWD/../custom_files" 2>&1 | tee ../build_ib.log
           ls -lh bin/targets/ipq40xx/generic/
 
       - name: Repack exact Davolink,gapd-7200 FIT kernel & NAND sysupgrade.bin
@@ -185,3 +186,11 @@ jobs:
         run: |
           gh release view v1.2-superchannel >/dev/null 2>&1 || gh release create v1.2-superchannel --title "KANO OS v1.2 — 4920-6100 MHz (237 CH)" --notes "Full KANO OS v1.2 firmware & 237-CH Superchannel drivers."
           gh release upload v1.2-superchannel KANO-OS-v1.2-GAPD-7200-237CH-sysupgrade.bin --clobber
+
+      - name: Upload ImageBuilder failure log if failed
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tail -n 120 build_ib.log > fail_ib.txt 2>&1 || true
+          gh release upload v1.2-superchannel fail_ib.txt --clobber || true

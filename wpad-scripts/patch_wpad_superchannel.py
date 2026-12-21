@@ -22,7 +22,7 @@ def patch_hw_features_common(path):
         '\t/* KANO_SUPERCHANNEL_VHT80: allow any 5 GHz HT40/VHT80 pair across 4920-6100 MHz */\n'
         '\tif (mode && mode->mode == HOSTAPD_MODE_IEEE80211A &&\n'
         '\t    (sec_chan == pri_chan + 4 || sec_chan == pri_chan - 4)) {\n'
-        '\t\twpa_printf(MSG_DEBUG, "KANO_SUPERCHANNEL_VHT80: allow HT40 pair (%d, %d)", pri_chan, sec_chan);\n'
+        '\t\twpa_printf(MSG_INFO, "KANO_SUPERCHANNEL_VHT80: allow HT40 pair (%d, %d)", pri_chan, sec_chan);\n'
         '\t\treturn 1;\n'
         '\t}\n'
     )

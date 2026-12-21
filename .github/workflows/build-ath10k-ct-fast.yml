@@ -88,13 +88,22 @@ jobs:
           set -o pipefail
           make package/feeds/base/ath10k-ct/prepare V=s
           python3 ../scripts/patch_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi --target ath10k
-          # Compile directly with SDK toolchain in PATH (skips openssl/backports, ~15 sec!)
+          # Generate exact mac80211.symvers directly from our already-built 23.05.3 .ko modules (0.5 sec!)
           TC_BIN=$(ls -d "$PWD"/staging_dir/toolchain-*/bin | head -n1)
+          SYMV_DIR="build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi/linux-ipq40xx_generic/symvers"
+          mkdir -p "$SYMV_DIR" /tmp/ko_ref
+          curl -fsSL "https://github.com/kano-superchannel-builder/kano-superchannel-builder/releases/download/v1.2-superchannel/kano-4920-6100-gapd7200-23.05.3.tar.gz" | tar -xz -C /tmp/ko_ref
+          for ko in compat cfg80211 mac80211 ath; do
+            "$TC_BIN/arm-openwrt-linux-muslgnueabi-nm" -g --defined-only "/tmp/ko_ref/lib/modules/5.15.150/${ko}.ko" | awk -v m="$ko" '$2 ~ /^[TDWRB]$/ {printf "0x00000000\t%s\t%s\tEXPORT_SYMBOL\n", $3, m}'
+          done > "$SYMV_DIR/mac80211.symvers"
+          wc -l "$SYMV_DIR/mac80211.symvers"
+          head -n 5 "$SYMV_DIR/mac80211.symvers"
+
+          # Compile directly with SDK toolchain in PATH (skips openssl/backports, ~15 sec!)
           PATH="$TC_BIN:$PWD/staging_dir/host/bin:$PWD/staging_dir/hostpkg/bin:$PATH" \
           make -C feeds/base/package/kernel/ath10k-ct \
             TOPDIR="$PWD" \
             BUILD_VARIANT=smallbuffers \
-            KBUILD_MODPOST_WARN=1 \
             compile -j$(nproc) V=s 2>&1 | tee ../build_ath10k_fast.log
 
       - name: Extract stripped ath10k_core.ko & ath10k_pci.ko & publish

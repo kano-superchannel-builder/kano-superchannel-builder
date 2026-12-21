@@ -51,9 +51,12 @@ jobs:
           make package/feeds/base/hostapd/prepare BUILD_VARIANT=wpad-basic-mbedtls V=s 2>&1 | tee ../build_wpad_7200.log
           SRC_DIR=$(find build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi/hostapd-wpad-basic-mbedtls -mindepth 1 -maxdepth 1 -type d -name "hostapd-*" | head -n1)
           cp "$SRC_DIR/src/common/hw_features_common.c" "$SRC_DIR/src/common/hw_features_common.c.orig"
+          cp "$SRC_DIR/src/common/ieee802_11_common.c" "$SRC_DIR/src/common/ieee802_11_common.c.orig"
           python3 ../wpad-scripts/patch_wpad_superchannel.py "$SRC_DIR"
-          (cd "$SRC_DIR" && diff -u src/common/hw_features_common.c.orig src/common/hw_features_common.c || true) > feeds/base/package/network/services/hostapd/patches/999-kano-superchannel-vht80.patch
-          sed -i '1s|src/common/hw_features_common.c.orig|a/src/common/hw_features_common.c|; 2s|src/common/hw_features_common.c|b/src/common/hw_features_common.c|' feeds/base/package/network/services/hostapd/patches/999-kano-superchannel-vht80.patch
+          {
+            (cd "$SRC_DIR" && diff -u src/common/hw_features_common.c.orig src/common/hw_features_common.c || true) | sed '1s|src/common/hw_features_common.c.orig|a/src/common/hw_features_common.c|; 2s|src/common/hw_features_common.c|b/src/common/hw_features_common.c|'
+            (cd "$SRC_DIR" && diff -u src/common/ieee802_11_common.c.orig src/common/ieee802_11_common.c || true) | sed '1s|src/common/ieee802_11_common.c.orig|a/src/common/ieee802_11_common.c|; 2s|src/common/ieee802_11_common.c|b/src/common/ieee802_11_common.c|'
+          } > feeds/base/package/network/services/hostapd/patches/999-kano-superchannel-vht80.patch
           cat feeds/base/package/network/services/hostapd/patches/999-kano-superchannel-vht80.patch
           make package/feeds/base/hostapd/clean BUILD_VARIANT=wpad-basic-mbedtls
           make package/feeds/base/hostapd/compile BUILD_VARIANT=wpad-basic-mbedtls -j$(nproc) V=s 2>&1 | tee -a ../build_wpad_7200.log
@@ -69,8 +72,8 @@ jobs:
           cp -f tmp_ipk/usr/sbin/wpad out_wpad/usr/sbin/wpad
           chmod 755 out_wpad/usr/sbin/wpad
           ls -lh out_wpad/usr/sbin/wpad
-          strings out_wpad/usr/sbin/wpad | grep -q "KANO_SUPERCHANNEL_VHT80" || { echo "ERROR: KANO_SUPERCHANNEL_VHT80 marker missing from wpad binary!"; exit 1; }
-          echo "[VERIFIED] KANO_SUPERCHANNEL_VHT80 compiled into /usr/sbin/wpad!"
+          strings out_wpad/usr/sbin/wpad | grep -q "KANO_SUPERCHANNEL_49_61" || { echo "ERROR: KANO_SUPERCHANNEL_49_61 marker missing from wpad binary!"; exit 1; }
+          echo "[VERIFIED] KANO_SUPERCHANNEL_49_61 compiled into /usr/sbin/wpad!"
           tar --format=ustar -czf kano-wpad-gapd7200-23.05.3.tar.gz -C out_wpad .
           ls -lh kano-wpad-gapd7200-23.05.3.tar.gz
 
@@ -127,9 +130,12 @@ jobs:
           make package/feeds/base/hostapd/prepare BUILD_VARIANT=wpad-basic-mbedtls V=s 2>&1 | tee ../build_wpad_708.log
           SRC_DIR=$(find build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi/hostapd-wpad-basic-mbedtls -mindepth 1 -maxdepth 1 -type d -name "hostapd-*" | head -n1)
           cp "$SRC_DIR/src/common/hw_features_common.c" "$SRC_DIR/src/common/hw_features_common.c.orig"
+          cp "$SRC_DIR/src/common/ieee802_11_common.c" "$SRC_DIR/src/common/ieee802_11_common.c.orig"
           python3 ../wpad-scripts/patch_wpad_superchannel.py "$SRC_DIR"
-          (cd "$SRC_DIR" && diff -u src/common/hw_features_common.c.orig src/common/hw_features_common.c || true) > feeds/base/package/network/services/hostapd/patches/999-kano-superchannel-vht80.patch
-          sed -i '1s|src/common/hw_features_common.c.orig|a/src/common/hw_features_common.c|; 2s|src/common/hw_features_common.c|b/src/common/hw_features_common.c|' feeds/base/package/network/services/hostapd/patches/999-kano-superchannel-vht80.patch
+          {
+            (cd "$SRC_DIR" && diff -u src/common/hw_features_common.c.orig src/common/hw_features_common.c || true) | sed '1s|src/common/hw_features_common.c.orig|a/src/common/hw_features_common.c|; 2s|src/common/hw_features_common.c|b/src/common/hw_features_common.c|'
+            (cd "$SRC_DIR" && diff -u src/common/ieee802_11_common.c.orig src/common/ieee802_11_common.c || true) | sed '1s|src/common/ieee802_11_common.c.orig|a/src/common/ieee802_11_common.c|; 2s|src/common/ieee802_11_common.c|b/src/common/ieee802_11_common.c|'
+          } > feeds/base/package/network/services/hostapd/patches/999-kano-superchannel-vht80.patch
           cat feeds/base/package/network/services/hostapd/patches/999-kano-superchannel-vht80.patch
           make package/feeds/base/hostapd/clean BUILD_VARIANT=wpad-basic-mbedtls
           make package/feeds/base/hostapd/compile BUILD_VARIANT=wpad-basic-mbedtls -j$(nproc) V=s 2>&1 | tee -a ../build_wpad_708.log
@@ -145,8 +151,8 @@ jobs:
           cp -f tmp_ipk/usr/sbin/wpad out_wpad/usr/sbin/wpad
           chmod 755 out_wpad/usr/sbin/wpad
           ls -lh out_wpad/usr/sbin/wpad
-          strings out_wpad/usr/sbin/wpad | grep -q "KANO_SUPERCHANNEL_VHT80" || { echo "ERROR: KANO_SUPERCHANNEL_VHT80 marker missing from wpad binary!"; exit 1; }
-          echo "[VERIFIED] KANO_SUPERCHANNEL_VHT80 compiled into /usr/sbin/wpad!"
+          strings out_wpad/usr/sbin/wpad | grep -q "KANO_SUPERCHANNEL_49_61" || { echo "ERROR: KANO_SUPERCHANNEL_49_61 marker missing from wpad binary!"; exit 1; }
+          echo "[VERIFIED] KANO_SUPERCHANNEL_49_61 compiled into /usr/sbin/wpad!"
           tar --format=ustar -czf kano-wpad-ti04708h-24.10.8.tar.gz -C out_wpad .
           ls -lh kano-wpad-ti04708h-24.10.8.tar.gz
 

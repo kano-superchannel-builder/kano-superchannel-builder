@@ -4,7 +4,7 @@ on:
   push:
     branches: [ main, master ]
     paths:
-      - 'scripts/patch_wpad_superchannel.py'
+      - 'wpad-scripts/**'
       - '.github/workflows/build-kano-wpad.yml'
   workflow_dispatch:
 
@@ -33,21 +33,27 @@ jobs:
           mkdir -p sdk && tar -xf sdk.tar -C sdk --strip-components=1
           rm -f sdk.tar
 
-      - name: Pin base feed to v23.05.3, patch & compile wpad-basic-mbedtls
+      - name: Configure SDK for wpad-basic-mbedtls ONLY, patch & compile
         working-directory: sdk
         run: |
           set -o pipefail
           sed -i -E 's|^src-git(-full)? base .*|src-git base https://github.com/openwrt/openwrt.git;v23.05.3|' feeds.conf.default
           ./scripts/feeds update base
           ./scripts/feeds install wpad-basic-mbedtls
+          cat <<'EOF' > .config
+          CONFIG_ALL=n
+          CONFIG_ALL_KMODS=n
+          CONFIG_ALL_NONSHARED=n
+          CONFIG_PACKAGE_wpad-basic-mbedtls=m
+          EOF
           make defconfig
-          echo "CONFIG_PACKAGE_wpad-basic-mbedtls=m" >> .config
-          make defconfig
-          make package/feeds/base/hostapd/prepare V=s 2>&1 | tee ../build_wpad_7200.log
-          python3 ../scripts/patch_wpad_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi
-          make package/feeds/base/hostapd/compile -j$(nproc) V=s 2>&1 | tee -a ../build_wpad_7200.log
+          # Prepare specifically the wpad-basic-mbedtls variant (and keep build dir!)
+          make package/feeds/base/hostapd/prepare BUILD_VARIANT=wpad-basic-mbedtls V=s 2>&1 | tee ../build_wpad_7200.log
+          # Patch build dir AND also inject a quilt patch so OpenWrt never unpacks unpatched source
+          python3 ../wpad-scripts/patch_wpad_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi/hostapd-wpad-basic-mbedtls
+          make package/feeds/base/hostapd/compile BUILD_VARIANT=wpad-basic-mbedtls -j$(nproc) V=s 2>&1 | tee -a ../build_wpad_7200.log
 
-      - name: Package patched /usr/sbin/wpad for GAPD-7200 (23.05.3)
+      - name: Package & verify patched /usr/sbin/wpad for GAPD-7200 (23.05.3)
         run: |
           mkdir -p out_wpad/usr/sbin tmp_ipk
           IPK=$(find sdk/bin -name "wpad-basic-mbedtls_*.ipk" | head -n1)
@@ -58,7 +64,8 @@ jobs:
           cp -f tmp_ipk/usr/sbin/wpad out_wpad/usr/sbin/wpad
           chmod 755 out_wpad/usr/sbin/wpad
           ls -lh out_wpad/usr/sbin/wpad
-          file out_wpad/usr/sbin/wpad
+          strings out_wpad/usr/sbin/wpad | grep -q "KANO_SUPERCHANNEL_VHT80" || { echo "ERROR: KANO_SUPERCHANNEL_VHT80 marker missing from wpad binary!"; exit 1; }
+          echo "[VERIFIED] KANO_SUPERCHANNEL_VHT80 compiled into /usr/sbin/wpad!"
           tar --format=ustar -czf kano-wpad-gapd7200-23.05.3.tar.gz -C out_wpad .
           ls -lh kano-wpad-gapd7200-23.05.3.tar.gz
 
@@ -98,21 +105,25 @@ jobs:
           mkdir -p sdk && tar -xf sdk.tar -C sdk --strip-components=1
           rm -f sdk.tar
 
-      - name: Pin base feed to v24.10.8, patch & compile wpad-basic-mbedtls
+      - name: Configure SDK for wpad-basic-mbedtls ONLY, patch & compile
         working-directory: sdk
         run: |
           set -o pipefail
           sed -i -E 's|^src-git(-full)? base .*|src-git base https://github.com/openwrt/openwrt.git;v24.10.8|' feeds.conf.default
           ./scripts/feeds update base
           ./scripts/feeds install wpad-basic-mbedtls
+          cat <<'EOF' > .config
+          CONFIG_ALL=n
+          CONFIG_ALL_KMODS=n
+          CONFIG_ALL_NONSHARED=n
+          CONFIG_PACKAGE_wpad-basic-mbedtls=m
+          EOF
           make defconfig
-          echo "CONFIG_PACKAGE_wpad-basic-mbedtls=m" >> .config
-          make defconfig
-          make package/feeds/base/hostapd/prepare V=s 2>&1 | tee ../build_wpad_708.log
-          python3 ../scripts/patch_wpad_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi
-          make package/feeds/base/hostapd/compile -j$(nproc) V=s 2>&1 | tee -a ../build_wpad_708.log
+          make package/feeds/base/hostapd/prepare BUILD_VARIANT=wpad-basic-mbedtls V=s 2>&1 | tee ../build_wpad_708.log
+          python3 ../wpad-scripts/patch_wpad_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi/hostapd-wpad-basic-mbedtls
+          make package/feeds/base/hostapd/compile BUILD_VARIANT=wpad-basic-mbedtls -j$(nproc) V=s 2>&1 | tee -a ../build_wpad_708.log
 
-      - name: Package patched /usr/sbin/wpad for TI04-708H (24.10.8)
+      - name: Package & verify patched /usr/sbin/wpad for TI04-708H (24.10.8)
         run: |
           mkdir -p out_wpad/usr/sbin tmp_ipk
           IPK=$(find sdk/bin -name "wpad-basic-mbedtls_*.ipk" | head -n1)
@@ -123,7 +134,8 @@ jobs:
           cp -f tmp_ipk/usr/sbin/wpad out_wpad/usr/sbin/wpad
           chmod 755 out_wpad/usr/sbin/wpad
           ls -lh out_wpad/usr/sbin/wpad
-          file out_wpad/usr/sbin/wpad
+          strings out_wpad/usr/sbin/wpad | grep -q "KANO_SUPERCHANNEL_VHT80" || { echo "ERROR: KANO_SUPERCHANNEL_VHT80 marker missing from wpad binary!"; exit 1; }
+          echo "[VERIFIED] KANO_SUPERCHANNEL_VHT80 compiled into /usr/sbin/wpad!"
           tar --format=ustar -czf kano-wpad-ti04708h-24.10.8.tar.gz -C out_wpad .
           ls -lh kano-wpad-ti04708h-24.10.8.tar.gz
 

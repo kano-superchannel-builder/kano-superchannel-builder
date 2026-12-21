@@ -3,6 +3,9 @@ name: Build KANO OS 4920-6100 MHz Drivers (237 Channels)
 on:
   push:
     branches: [ main, master ]
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/build-kano-drivers.yml'
   workflow_dispatch:
 
 permissions:

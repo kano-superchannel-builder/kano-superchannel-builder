@@ -72,8 +72,8 @@ jobs:
           cp -f tmp_ipk/usr/sbin/wpad out_wpad/usr/sbin/wpad
           chmod 755 out_wpad/usr/sbin/wpad
           ls -lh out_wpad/usr/sbin/wpad
-          strings out_wpad/usr/sbin/wpad | grep -q "KANO_SUPERCHANNEL_49_61" || { echo "ERROR: KANO_SUPERCHANNEL_49_61 marker missing from wpad binary!"; exit 1; }
-          echo "[VERIFIED] KANO_SUPERCHANNEL_49_61 compiled into /usr/sbin/wpad!"
+          strings out_wpad/usr/sbin/wpad | grep -q "KANO_SUPERCHANNEL_49_61_V2" || { echo "ERROR: KANO_SUPERCHANNEL_49_61_V2 marker missing from wpad binary!"; exit 1; }
+          echo "[VERIFIED] KANO_SUPERCHANNEL_49_61_V2 compiled into /usr/sbin/wpad!"
           tar --format=ustar -czf kano-wpad-gapd7200-23.05.3.tar.gz -C out_wpad .
           ls -lh kano-wpad-gapd7200-23.05.3.tar.gz
 
@@ -151,8 +151,8 @@ jobs:
           cp -f tmp_ipk/usr/sbin/wpad out_wpad/usr/sbin/wpad
           chmod 755 out_wpad/usr/sbin/wpad
           ls -lh out_wpad/usr/sbin/wpad
-          strings out_wpad/usr/sbin/wpad | grep -q "KANO_SUPERCHANNEL_49_61" || { echo "ERROR: KANO_SUPERCHANNEL_49_61 marker missing from wpad binary!"; exit 1; }
-          echo "[VERIFIED] KANO_SUPERCHANNEL_49_61 compiled into /usr/sbin/wpad!"
+          strings out_wpad/usr/sbin/wpad | grep -q "KANO_SUPERCHANNEL_49_61_V2" || { echo "ERROR: KANO_SUPERCHANNEL_49_61_V2 marker missing from wpad binary!"; exit 1; }
+          echo "[VERIFIED] KANO_SUPERCHANNEL_49_61_V2 compiled into /usr/sbin/wpad!"
           tar --format=ustar -czf kano-wpad-ti04708h-24.10.8.tar.gz -C out_wpad .
           ls -lh kano-wpad-ti04708h-24.10.8.tar.gz
 

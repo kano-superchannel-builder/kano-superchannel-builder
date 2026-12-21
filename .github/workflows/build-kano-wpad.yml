@@ -47,10 +47,15 @@ jobs:
           CONFIG_PACKAGE_wpad-basic-mbedtls=m
           EOF
           make defconfig
-          # Prepare specifically the wpad-basic-mbedtls variant (and keep build dir!)
+          # Prepare wpad-basic-mbedtls, generate exact quilt patch 999-kano-superchannel-vht80.patch, clean & compile!
           make package/feeds/base/hostapd/prepare BUILD_VARIANT=wpad-basic-mbedtls V=s 2>&1 | tee ../build_wpad_7200.log
-          # Patch build dir AND also inject a quilt patch so OpenWrt never unpacks unpatched source
-          python3 ../wpad-scripts/patch_wpad_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi/hostapd-wpad-basic-mbedtls
+          SRC_DIR=$(find build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi/hostapd-wpad-basic-mbedtls -maxdepth 1 -type d -name "hostapd-*" | head -n1)
+          cp "$SRC_DIR/src/common/hw_features_common.c" "$SRC_DIR/src/common/hw_features_common.c.orig"
+          python3 ../wpad-scripts/patch_wpad_superchannel.py "$SRC_DIR"
+          (cd "$SRC_DIR" && diff -u src/common/hw_features_common.c.orig src/common/hw_features_common.c || true) > feeds/base/package/network/services/hostapd/patches/999-kano-superchannel-vht80.patch
+          sed -i '1s|src/common/hw_features_common.c.orig|a/src/common/hw_features_common.c|; 2s|src/common/hw_features_common.c|b/src/common/hw_features_common.c|' feeds/base/package/network/services/hostapd/patches/999-kano-superchannel-vht80.patch
+          cat feeds/base/package/network/services/hostapd/patches/999-kano-superchannel-vht80.patch
+          make package/feeds/base/hostapd/clean BUILD_VARIANT=wpad-basic-mbedtls
           make package/feeds/base/hostapd/compile BUILD_VARIANT=wpad-basic-mbedtls -j$(nproc) V=s 2>&1 | tee -a ../build_wpad_7200.log
 
       - name: Package & verify patched /usr/sbin/wpad for GAPD-7200 (23.05.3)
@@ -120,7 +125,13 @@ jobs:
           EOF
           make defconfig
           make package/feeds/base/hostapd/prepare BUILD_VARIANT=wpad-basic-mbedtls V=s 2>&1 | tee ../build_wpad_708.log
-          python3 ../wpad-scripts/patch_wpad_superchannel.py build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi/hostapd-wpad-basic-mbedtls
+          SRC_DIR=$(find build_dir/target-arm_cortex-a7+neon-vfpv4_musl_eabi/hostapd-wpad-basic-mbedtls -maxdepth 1 -type d -name "hostapd-*" | head -n1)
+          cp "$SRC_DIR/src/common/hw_features_common.c" "$SRC_DIR/src/common/hw_features_common.c.orig"
+          python3 ../wpad-scripts/patch_wpad_superchannel.py "$SRC_DIR"
+          (cd "$SRC_DIR" && diff -u src/common/hw_features_common.c.orig src/common/hw_features_common.c || true) > feeds/base/package/network/services/hostapd/patches/999-kano-superchannel-vht80.patch
+          sed -i '1s|src/common/hw_features_common.c.orig|a/src/common/hw_features_common.c|; 2s|src/common/hw_features_common.c|b/src/common/hw_features_common.c|' feeds/base/package/network/services/hostapd/patches/999-kano-superchannel-vht80.patch
+          cat feeds/base/package/network/services/hostapd/patches/999-kano-superchannel-vht80.patch
+          make package/feeds/base/hostapd/clean BUILD_VARIANT=wpad-basic-mbedtls
           make package/feeds/base/hostapd/compile BUILD_VARIANT=wpad-basic-mbedtls -j$(nproc) V=s 2>&1 | tee -a ../build_wpad_708.log
 
       - name: Package & verify patched /usr/sbin/wpad for TI04-708H (24.10.8)

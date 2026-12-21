@@ -94,7 +94,7 @@ jobs:
           mkdir -p "$SYMV_DIR" /tmp/ko_ref
           curl -fsSL "https://github.com/kano-superchannel-builder/kano-superchannel-builder/releases/download/v1.2-superchannel/kano-4920-6100-gapd7200-23.05.3.tar.gz" | tar -xz -C /tmp/ko_ref
           for ko in compat cfg80211 mac80211 ath; do
-            "$TC_BIN/arm-openwrt-linux-muslgnueabi-nm" -g --defined-only "/tmp/ko_ref/lib/modules/5.15.150/${ko}.ko" | awk -v m="$ko" '$2 ~ /^[TDWRB]$/ {printf "0x00000000\t%s\t%s\tEXPORT_SYMBOL\n", $3, m}'
+            "$TC_BIN/arm-openwrt-linux-muslgnueabi-nm" -g --defined-only "/tmp/ko_ref/lib/modules/5.15.150/${ko}.ko" | awk -v m="$ko" 'NF==3 && $2 ~ /^[TDWRB]$/ && $3 ~ /^[A-Za-z_][A-Za-z0-9_]*$/ {printf "0x00000000\t%s\t%s\tEXPORT_SYMBOL\t\n", $3, m}'
           done > "$SYMV_DIR/mac80211.symvers"
           wc -l "$SYMV_DIR/mac80211.symvers"
           head -n 5 "$SYMV_DIR/mac80211.symvers"
